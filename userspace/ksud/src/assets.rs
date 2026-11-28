@@ -23,7 +23,7 @@ mod android {
             ensure_binary(format!("{BINARY_DIR}{file}"), &asset.data, ignore_if_exist)?;
         }
 
-        // Create resetprop -> yusud symlink (resetprop is now built into the daemon)
+        // Create resetprop -> ksud symlink (resetprop is now built into the daemon)
         let resetprop_link = RESETPROP_PATH;
         let _ = std::fs::remove_file(resetprop_link);
         std::os::unix::fs::symlink(DAEMON_PATH, resetprop_link)?;

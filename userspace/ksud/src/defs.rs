@@ -40,9 +40,15 @@ mod android {
 
     // Preferred first: /metadata/vold (root:root 0700) hides best and does not
     // bump /metadata's nlink; else /metadata/watchdog (like Magisk); else /metadata.
-    pub const PREINIT_DIR_VOLD: &str = "/metadata/vold/yusu/";
-    pub const PREINIT_DIR_WATCHDOG: &str = "/metadata/watchdog/yusu/";
-    pub const PREINIT_DIR_DEFAULT: &str = "/metadata/yusu/";
+    pub const PREINIT_DIR_VOLD: &str = "/metadata/vold/ksu/";
+    pub const PREINIT_DIR_WATCHDOG: &str = "/metadata/watchdog/ksu/";
+    pub const PREINIT_DIR_DEFAULT: &str = "/metadata/ksu/";
+    // Legacy YuSU preinit directories cleaned up during sync and uninstall.
+    pub const LEGACY_PREINIT_DIRS: [&str; 3] = [
+        "/metadata/vold/yusu/",
+        "/metadata/watchdog/yusu/",
+        "/metadata/yusu/",
+    ];
     pub const METADATA_FILE_CON: &str = "u:object_r:metadata_file:s0";
     pub const VOLD_METADATA_FILE_CON: &str = "u:object_r:vold_metadata_file:s0";
     pub const MODULES_RC_FILE: &str = "modules.rc";
@@ -62,7 +68,7 @@ mod android {
     pub const MODULE_PREINIT_DIR: &str = "preinit";
     pub const PREINIT_CONF: &str = "preinit.conf";
     // Written by installer.sh when customize.sh requests a hot install
-    pub const HOT_INSTALL_MARKER: &str = ".yusu_hot_install";
+    pub const HOT_INSTALL_MARKER: &str = ".ksu_hot_install";
 
     // Module config system
     pub const MODULE_CONFIG_DIR: &str = concatcp!(WORKING_DIR, "module_configs/");
