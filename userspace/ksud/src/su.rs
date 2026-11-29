@@ -38,8 +38,8 @@ pub fn grant_root(global_mnt: bool, args: &[String]) -> Result<()> {
             Result::Ok(())
         })
     };
-    umask(0o22);
-    utils::switch_cgroups();
+    // add /data/adb/ksu/bin to PATH
+    add_path_to_env(defs::BINARY_DIR)?;
     Err(command.exec().into())
 }
 
@@ -320,7 +320,7 @@ pub fn root_shell() -> Result<()> {
         }
     }
 
-    // add /data/adb/yusu/bin to PATH
+    // add /data/adb/ksu/bin to PATH
     add_path_to_env(defs::BINARY_DIR)?;
 
     // when KSURC_PATH exists and ENV is not set, set ENV to KSURC_PATH

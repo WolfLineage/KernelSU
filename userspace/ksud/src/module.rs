@@ -636,6 +636,11 @@ pub fn regenerate_preinit() -> Result<()> {
     for stale in &stale_strs {
         std::fs::remove_file(Path::new(stale).join(defs::MODULES_RC_FILE)).ok();
     }
+    for dir in defs::LEGACY_PREINIT_DIRS {
+        if Path::new(dir).exists() {
+            std::fs::remove_dir_all(dir).ok();
+        }
+    }
 
     let stale_dirs: Vec<&Path> = stale_strs.iter().map(Path::new).collect();
     let preinit = crate::preinit::sync(
@@ -925,6 +930,8 @@ pub fn enable_module(id: &str) -> Result<()> {
 }
 
 pub fn disable_module(id: &str) -> Result<()> {
+    validate_module_id(id)?;
+
     let module_path = Path::new(defs::MODULE_DIR).join(id);
     ensure!(module_path.exists(), "Module {id} not found");
 

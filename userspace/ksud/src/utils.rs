@@ -360,6 +360,11 @@ pub fn uninstall(package_name: &str) -> Result<()> {
     std::fs::remove_dir_all(defs::PREINIT_DIR_VOLD).ok();
     std::fs::remove_dir_all(defs::PREINIT_DIR_WATCHDOG).ok();
     std::fs::remove_dir_all(defs::PREINIT_DIR_DEFAULT).ok();
+    for dir in defs::LEGACY_PREINIT_DIRS {
+        if Path::new(dir).exists() {
+            std::fs::remove_dir_all(dir).ok();
+        }
+    }
     println!("- Restore boot image..");
     boot_patch::restore(BootRestoreArgs {
         boot: None,
