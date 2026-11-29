@@ -51,7 +51,7 @@ object FileViewerRepository {
     )
 
     fun archiveKind(path: String): ArchiveKind? {
-        val name = path.substringAfterLast('/').lowercase()
+        val name = path.substringAfterLast('/').substringAfterLast('\\').lowercase()
         return archiveSuffixes.firstOrNull { name.endsWith(it.first) }?.second
     }
 
@@ -91,13 +91,16 @@ object FileViewerRepository {
         }
     }
 
-    internal fun singleEntryName(path: String): String {
-        val base = path.substringAfterLast('/')
+    /** Archive file name without its (possibly compound) extension, e.g. `a.tar.gz` -> `a`. */
+    internal fun archiveBaseName(path: String): String {
+        val base = path.substringAfterLast('/').substringAfterLast('\\')
         val lower = base.lowercase()
-        val ext = listOf(".gzip", ".gz", ".bz2", ".xz").firstOrNull { lower.endsWith(it) }
-        val stripped = if (ext != null) base.dropLast(ext.length) else base
-        return stripped.ifBlank { "entry.bin" }
+        val suffix = archiveSuffixes.firstOrNull { lower.endsWith(it.first) }?.first
+        val stripped = if (suffix != null) base.dropLast(suffix.length) else base
+        return stripped.trim().ifBlank { "archive" }
     }
+
+    internal fun singleEntryName(path: String): String = archiveBaseName(path).ifBlank { "entry.bin" }
 
     internal fun isSingleCompressed(path: String): Boolean =
         archiveKind(path) in setOf(ArchiveKind.GZIP, ArchiveKind.BZIP2, ArchiveKind.XZ) && !isTarVariant(path)

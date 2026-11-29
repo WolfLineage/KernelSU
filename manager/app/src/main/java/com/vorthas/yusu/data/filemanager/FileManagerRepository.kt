@@ -10,7 +10,13 @@ import com.vorthas.yusu.ui.util.getRootShell
 import org.apache.commons.compress.archivers.ArchiveEntry
 import org.apache.commons.compress.archivers.ArchiveInputStream
 import org.apache.commons.compress.archivers.ArchiveStreamFactory
+import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
+import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
+import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.InputStream
@@ -35,6 +41,22 @@ data class FileEntry(
 
 /** Result of an archive extraction, with the number of files written. */
 data class ExtractResult(val files: Int, val skipped: Int)
+
+/** Formats offered by the file manager's "compress" action. */
+enum class CompressFormat(val extension: String) {
+    ZIP(".zip"), TAR(".tar"), SEVEN_Z(".7z"),
+}
+
+/** Result of a compression run; a cancelled run deletes its partial output. */
+data class CompressResult(val files: Int, val skipped: Int, val cancelled: Boolean)
+
+/** One path to write into a new archive, with its sanitized relative name. */
+internal data class CompressSource(
+    val name: String,
+    val path: String?,
+    val isDirectory: Boolean,
+    val size: Long,
+)
 
 /**
  * Content kind used to select a safe viewer. Sniffed from header bytes first; the file
@@ -752,9 +774,11 @@ sealed class InstallResult {
     }
 
     /**
-     * Extract an archive into [target]. Entry names are sanitized: absolute paths, '..'
-     * components and backslash separators are rejected/normalized so an untrusted archive
-     * cannot write outside the target directory.
+     * Extract an archive into `<target>/<archive base name>`. MT Manager creates a folder
+     * named after the archive instead of scattering its entries into the destination; the
+     * same rule is applied here for every supported format. Entry names are sanitized:
+     * absolute paths, '..' components and backslash separators are rejected/normalized so
+     * an untrusted archive cannot write outside that folder.
      */
     fun extract(
         archivePath: String,
@@ -765,6 +789,7 @@ sealed class InstallResult {
         if (kind == FileViewerRepository.ArchiveKind.RAR) {
             throw UnsupportedOperationException("当前构建不支持 RAR 格式")
         }
+        val destination = extractionDestination(target, archivePath)
         val io = ExtractTarget(
             mkdirs = { path -> rootFile(path).mkdirs() },
             openOutput = { path -> SuFileOutputStream.open(rootFile(path)) },
@@ -778,15 +803,19 @@ sealed class InstallResult {
                 512L * 1024 * 1024,
             )
             return try {
-                extractSevenZ(local, target, io, cancelled)
+                extractSevenZ(local, destination, io, cancelled)
             } finally {
                 runCatching { local.delete() }
             }
         }
         return SuFileInputStream.open(rootFile(archivePath)).use { raw ->
-            extractStream(raw, archivePath, target, io, cancelled)
+            extractStream(raw, archivePath, destination, io, cancelled)
         }
     }
+
+    /** Destination directory used by [extract]: one folder per archive, named after it. */
+    internal fun extractionDestination(target: String, archivePath: String): String =
+        joinPath(target.trimEnd('/'), FileViewerRepository.archiveBaseName(archivePath))
 
     internal fun extractSevenZ(
         local: File,
@@ -880,6 +909,214 @@ sealed class InstallResult {
             }
         }
         return ExtractResult(count, skipped)
+    }
+
+    /**
+     * Expand selected paths into archive entries. Symlinks and duplicate paths are skipped
+     * so a selected directory tree cannot recurse into itself through a link.
+     */
+    internal fun collectCompressSources(
+        sources: List<String>,
+        isDirectory: (String) -> Boolean,
+        isLink: (String) -> Boolean,
+        listChildren: (String) -> List<FileEntry>,
+        sizeOf: (String) -> Long,
+        cancelled: () -> Boolean,
+    ): Pair<List<CompressSource>, Int> {
+        val entries = mutableListOf<CompressSource>()
+        val visited = HashSet<String>()
+        var skipped = 0
+
+        fun visit(path: String, name: String, link: Boolean, size: Long) {
+            if (cancelled()) return
+            if (link || !visited.add(path.trimEnd('/').ifEmpty { "/" })) {
+                skipped++
+                return
+            }
+            val safe = sanitizeEntry(name) ?: run { skipped++; return }
+            if (isDirectory(path)) {
+                entries += CompressSource("$safe/", null, true, 0)
+                for (child in listChildren(path).sortedBy { it.name.lowercase() }) {
+                    if (cancelled()) break
+                    visit(joinPath(path, child.name), "$safe/${child.name}", child.isLink, child.size)
+                }
+            } else {
+                entries += CompressSource(safe, path, false, size.coerceAtLeast(0))
+            }
+        }
+
+        for (source in sources) {
+            if (cancelled()) break
+            val name = source.trimEnd('/').trimEnd('\\').substringAfterLast('/').substringAfterLast('\\')
+            if (name.isBlank()) {
+                skipped++
+                continue
+            }
+            visit(source, name, isLink(source), sizeOf(source))
+        }
+        return entries to skipped
+    }
+
+    private fun copyEntry(input: InputStream, out: OutputStream, cancelled: () -> Boolean): Boolean {
+        val buffer = ByteArray(64 * 1024)
+        while (!cancelled()) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            out.write(buffer, 0, read)
+        }
+        return !cancelled()
+    }
+
+    /** Write collected entries into a seekable-free ZIP/TAR stream. */
+    internal fun compressStream(
+        sources: List<CompressSource>,
+        out: OutputStream,
+        format: CompressFormat,
+        openInput: (String) -> InputStream,
+        cancelled: () -> Boolean,
+        onProgress: (Int) -> Unit = {},
+    ): CompressResult {
+        var files = 0
+        var aborted = false
+        when (format) {
+            CompressFormat.ZIP -> ZipArchiveOutputStream(out).use { zip ->
+                for (source in sources) {
+                    if (cancelled()) { aborted = true; break }
+                    val entry = ZipArchiveEntry(source.name)
+                    if (!source.isDirectory) entry.size = source.size
+                    zip.putArchiveEntry(entry)
+                    if (!source.isDirectory) {
+                        val complete = openInput(source.path ?: error("Missing source path")).use {
+                            copyEntry(it, zip, cancelled)
+                        }
+                        if (!complete) {
+                            aborted = true
+                            zip.closeArchiveEntry()
+                            break
+                        }
+                        files++
+                        onProgress(files)
+                    }
+                    zip.closeArchiveEntry()
+                }
+            }
+            CompressFormat.TAR -> TarArchiveOutputStream(out).use { tar ->
+                tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
+                for (source in sources) {
+                    if (cancelled()) { aborted = true; break }
+                    val entry = TarArchiveEntry(source.name)
+                    // 0755 for directories, 0644 for files (Kotlin has no octal literals).
+                    entry.mode = if (source.isDirectory) 0b111101101 else 0b110100100
+                    if (!source.isDirectory) entry.size = source.size
+                    tar.putArchiveEntry(entry)
+                    if (!source.isDirectory) {
+                        val complete = openInput(source.path ?: error("Missing source path")).use {
+                            copyEntry(it, tar, cancelled)
+                        }
+                        if (!complete) {
+                            aborted = true
+                            tar.closeArchiveEntry()
+                            break
+                        }
+                        files++
+                        onProgress(files)
+                    }
+                    tar.closeArchiveEntry()
+                }
+            }
+            CompressFormat.SEVEN_Z -> error("7z requires a seekable local output file")
+        }
+        return CompressResult(files, 0, aborted || cancelled())
+    }
+
+    /** 7z needs random access, so build it in cache and copy the result to the root path. */
+    internal fun compressSevenZ(
+        sources: List<CompressSource>,
+        local: File,
+        openInput: (String) -> InputStream,
+        cancelled: () -> Boolean,
+        onProgress: (Int) -> Unit = {},
+    ): CompressResult {
+        var files = 0
+        var aborted = false
+        SevenZOutputFile(local).use { sevenZ ->
+            for (source in sources) {
+                if (cancelled()) { aborted = true; break }
+                val entry = SevenZArchiveEntry().apply {
+                    name = source.name
+                    setDirectory(source.isDirectory)
+                    setHasStream(!source.isDirectory)
+                    if (!source.isDirectory) size = source.size
+                }
+                sevenZ.putArchiveEntry(entry)
+                if (!source.isDirectory) {
+                    val complete = openInput(source.path ?: error("Missing source path")).use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (!cancelled()) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            sevenZ.write(buffer, 0, read)
+                        }
+                        !cancelled()
+                    }
+                    if (!complete) {
+                        aborted = true
+                        sevenZ.closeArchiveEntry()
+                        break
+                    }
+                    files++
+                    onProgress(files)
+                }
+                sevenZ.closeArchiveEntry()
+            }
+        }
+        return CompressResult(files, 0, aborted || cancelled())
+    }
+
+    /**
+     * Compress [sources] into [archivePath]. The archive is named by the caller (the
+     * context-menu dialog) and placed in the current pane's directory. A cancelled run
+     * removes its partial output so the destination never contains a corrupt archive.
+     */
+    fun compress(
+        sources: List<String>,
+        archivePath: String,
+        format: CompressFormat,
+        cancelled: () -> Boolean = { false },
+        onProgress: (Int) -> Unit = {},
+    ): CompressResult {
+        val (entries, skipped) = collectCompressSources(
+            sources = sources,
+            isDirectory = { isDirectory(it) },
+            isLink = { readLink(it) != null },
+            listChildren = { list(it) },
+            sizeOf = { runCatching { rootFile(it).length() }.getOrDefault(0L) },
+            cancelled = cancelled,
+        )
+        if (cancelled()) return CompressResult(0, skipped, true)
+        if (entries.isEmpty()) return CompressResult(0, skipped, false)
+
+        val openInput: (String) -> InputStream = { SuFileInputStream.open(rootFile(it)) }
+        val result = when (format) {
+            CompressFormat.SEVEN_Z -> {
+                val local = File.createTempFile("yusu-compress", ".7z", ksuApp.cacheDir)
+                try {
+                    val sevenZ = compressSevenZ(entries, local, openInput, cancelled, onProgress)
+                    if (!sevenZ.cancelled) {
+                        val error = copy(local.path, archivePath)
+                        if (error != null) throw java.io.IOException(error)
+                    }
+                    sevenZ
+                } finally {
+                    runCatching { local.delete() }
+                }
+            }
+            else -> SuFileOutputStream.open(rootFile(archivePath)).use { out ->
+                compressStream(entries, out, format, openInput, cancelled, onProgress)
+            }
+        }
+        if (result.cancelled) runCatching { rootFile(archivePath).delete() }
+        return result.copy(skipped = result.skipped + skipped)
     }
 
     internal fun sanitizeEntry(raw: String): String? {

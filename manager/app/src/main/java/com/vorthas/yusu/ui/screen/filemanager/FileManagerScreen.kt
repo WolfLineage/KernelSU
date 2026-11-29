@@ -175,6 +175,7 @@ fun FileManagerScreen(
     val actions = FileManagerActions(
         onBack = { navigator.pop() },
         onRefresh = { viewModel.refresh(state.activePane) },
+        onPullRefresh = { pane -> viewModel.pullRefresh(pane) },
         onNavigate = { pane, path -> viewModel.navigate(pane, resolve(path)) },
         onPaneBack = { pane -> viewModel.back(pane) },
         onPaneForward = { pane -> viewModel.forward(pane) },
@@ -194,7 +195,9 @@ fun FileManagerScreen(
         onCycleSort = viewModel::cycleSort,
         onDelete = viewModel::delete,
         onExtract = viewModel::extract,
-        onCancelExtract = viewModel::cancelExtract,
+        onExtractHere = viewModel::extractHere,
+        onCompress = { paths, name, format -> viewModel.compress(paths, name, format) },
+        onCancelOperation = viewModel::cancelOperation,
         onNewFolder = { pane, name -> viewModel.newFolder(pane, name) },
         onNewFile = { pane, name -> viewModel.newFile(pane, name) },
         onRename = { from, to -> viewModel.rename(from, to) },
@@ -231,8 +234,15 @@ fun FileManagerScreen(
     // entry, and the repository removes any partially written file.
     state.operation?.let { op ->
         AlertDialog(
-            onDismissRequest = actions.onCancelExtract,
-            title = { Text(stringResource(R.string.fm_extracting_title)) },
+            onDismissRequest = actions.onCancelOperation,
+            title = {
+                Text(
+                    stringResource(
+                        if (op.kind == FileOperationKind.COMPRESS) R.string.fm_compress_title
+                        else R.string.fm_extracting_title
+                    )
+                )
+            },
             text = {
                 androidx.compose.foundation.layout.Column {
                     Text(text = op.label, style = MaterialTheme.typography.bodyMedium)
@@ -248,7 +258,7 @@ fun FileManagerScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = actions.onCancelExtract) {
+                TextButton(onClick = actions.onCancelOperation) {
                     Text(stringResource(android.R.string.cancel))
                 }
             },

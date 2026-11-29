@@ -1,6 +1,7 @@
 package com.vorthas.yusu.ui.screen.filemanager
 
 import com.vorthas.yusu.data.filemanager.Bookmark
+import com.vorthas.yusu.data.filemanager.CompressFormat
 import com.vorthas.yusu.data.filemanager.FileEntry
 import com.vorthas.yusu.data.filemanager.FileManagerRepository
 
@@ -12,6 +13,8 @@ data class FileClipboard(
     val sourcePane: Int,
 )
 
+enum class FileOperationKind { EXTRACT, COMPRESS }
+
 /**
  * A long-running file operation shown as a blocking, labelled progress overlay.
  * [current]/[total] are 1-based when known; [current] = 0 means indeterminate.
@@ -20,6 +23,7 @@ data class FileOperation(
     val label: String,
     val current: Int = 0,
     val total: Int = 0,
+    val kind: FileOperationKind = FileOperationKind.EXTRACT,
 )
 
 data class PaneUiState(
@@ -29,6 +33,8 @@ data class PaneUiState(
     val loading: Boolean = true,
     val sort: FileSortMode = FileSortMode.NAME,
     val refreshTick: Int = 0,
+    /** Incremented only by pull-to-refresh; tells the UI to reveal while rebounding. */
+    val reboundToken: Int = 0,
     /** File revealed from an external "Open with" intent; UI scrolls to and highlights it. */
     val focusPath: String? = null,
     val focusTick: Int = 0,
@@ -56,6 +62,8 @@ data class FileManagerUiState(
 data class FileManagerActions(
     val onBack: () -> Unit,
     val onRefresh: () -> Unit,
+    /** Pull-to-refresh targets the pane that received the gesture, not activePane. */
+    val onPullRefresh: (Int) -> Unit = { _ -> },
     val onNavigate: (Int, String) -> Unit,
     val onPaneBack: (Int) -> Unit,
     val onPaneForward: (Int) -> Unit,
@@ -75,7 +83,9 @@ data class FileManagerActions(
     val onCycleSort: () -> Unit,
     val onDelete: () -> Unit,
     val onExtract: () -> Unit,
-    val onCancelExtract: () -> Unit,
+    val onExtractHere: () -> Unit = {},
+    val onCompress: (List<String>, String, CompressFormat) -> Unit = { _, _, _ -> },
+    val onCancelOperation: () -> Unit,
     val onNewFolder: (Int, String) -> Unit,
     val onNewFile: (Int, String) -> Unit,
     val onRename: (String, String) -> Unit,

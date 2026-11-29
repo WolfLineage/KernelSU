@@ -3,6 +3,7 @@ package com.vorthas.yusu.ui.screen.filemanager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vorthas.yusu.data.filemanager.BookmarkRepository
+import com.vorthas.yusu.data.filemanager.CompressFormat
 import com.vorthas.yusu.data.filemanager.FileEntry
 import com.vorthas.yusu.data.filemanager.FileManagerRepository
 import com.vorthas.yusu.data.filemanager.FileViewerRepository
@@ -18,11 +19,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Minimum time the refresh indicator stays visible so its animation can play. */
-private const val MIN_LOADING_MS = 320L
-
-/** Minimum time the extraction overlay stays visible so the operation is unmistakable. */
-private const val EXTRACT_MIN_VISIBLE_MS = 700L
+/** Minimum time the operation overlay stays visible so the operation is unmistakable. */
+private const val OPERATION_MIN_VISIBLE_MS = 700L
 
 class FileManagerViewModel : ViewModel() {
     private val _state = MutableStateFlow(FileManagerUiState())
@@ -83,13 +81,18 @@ class FileManagerViewModel : ViewModel() {
         _state.update { it.copy(bookmarks = bookmarks.all()) }
     }
 
-    fun refresh(pane: Int) = viewModelScope.launch(Dispatchers.IO) {
+    fun refresh(pane: Int, rebound: Boolean = false) = viewModelScope.launch(Dispatchers.IO) {
         val path = _state.value.panes.getOrNull(pane)?.path ?: return@launch
         // Surface feedback immediately: the pane title flips to "加载中" and the
-        // progress bar under it appears while the listing runs.
-        val startedAt = System.currentTimeMillis()
+        // progress bar under it appears while the listing runs. reboundToken is
+        // per-pane and only advances for pull-to-refresh, so a gesture on one
+        // pane can never be consumed by a refresh on the other.
         _state.update { state -> state.withPane(pane) {
-            it.copy(loading = true, refreshTick = it.refreshTick + 1)
+            it.copy(
+                loading = true,
+                refreshTick = it.refreshTick + 1,
+                reboundToken = if (rebound) it.reboundToken + 1 else it.reboundToken,
+            )
         } }
         val entries = runCatching {
             val archive = FileViewerRepository.parseArchiveVirtual(path)
@@ -107,12 +110,7 @@ class FileManagerViewModel : ViewModel() {
             FileSortMode.SIZE -> entries.sortedWith(compareBy({ !it.isDirectory }, { -it.size }))
             FileSortMode.DATE -> entries.sortedWith(compareBy({ !it.isDirectory }, { -it.lastModified }))
         }
-        // Local directory listings finish in a few milliseconds. Without a minimum
-        // visible window the loading animation never actually renders — the user only
-        // sees a flicker. Hold the loading state for at least MIN_LOADING_MS so the
-        // progress bar can fade in/out smoothly, like MT Manager's refresh feedback.
-        val elapsed = System.currentTimeMillis() - startedAt
-        if (elapsed < MIN_LOADING_MS) delay(MIN_LOADING_MS - elapsed)
+        // No artificial hold: the UI owns the short reveal animation keyed by refreshTick.
         _state.update { state -> state.withPane(pane) { paneState ->
             val pending = synchronized(pendingFocus) { pendingFocus[pane] }
             if (pending != null && sorted.any { it.path == pending }) {
@@ -127,6 +125,9 @@ class FileManagerViewModel : ViewModel() {
             }
         } }
     }
+
+    /** Pull-to-refresh: same listing work, but flags the pane for rebound + reveal. */
+    fun pullRefresh(pane: Int) = refresh(pane, rebound = true)
 
     /**
      * Reveal a file opened from another app: navigate its parent pane to the
@@ -415,21 +416,118 @@ class FileManagerViewModel : ViewModel() {
     }
 
     /** Set by the dialog's Cancel button; checked between archive entries. */
-    private val extractCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val operationCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Request cooperative cancellation; the current entry is rolled back by the repository. */
-    fun cancelExtract() {
-        extractCancelled.set(true)
+    fun cancelOperation() {
+        operationCancelled.set(true)
+        val compressing = _state.value.operation?.kind == FileOperationKind.COMPRESS
         _state.update { it.copy(operation = null) }
-        message(ksuApp.getString(com.vorthas.yusu.R.string.fm_extract_cancelled))
+        message(
+            ksuApp.getString(
+                if (compressing) com.vorthas.yusu.R.string.fm_compress_cancelled
+                else com.vorthas.yusu.R.string.fm_extract_cancelled
+            )
+        )
     }
 
-    fun extract() = viewModelScope.launch(Dispatchers.IO) {
-        extractCancelled.set(false)
+    /**
+     * Compress the selected paths into a new archive in the active pane. The dialog
+     * supplies the base name and format; the archive is always created in the pane the
+     * user is looking at so it appears immediately after the refresh.
+     */
+    fun compress(sources: List<String>, name: String, format: CompressFormat) =
+        viewModelScope.launch(Dispatchers.IO) {
+            operationCancelled.set(false)
+            val pane = _state.value.activePane
+            val dir = _state.value.panes.getOrNull(pane)?.path ?: return@launch
+            val base = name.trim().trimEnd('/')
+            if (base.isBlank() || base.contains('/')) {
+                message(ksuApp.getString(com.vorthas.yusu.R.string.fm_compress_invalid_name))
+                return@launch
+            }
+            val withExtension = if (base.lowercase().endsWith(format.extension.lowercase())) {
+                base
+            } else {
+                base + format.extension
+            }
+            val archivePath = FileManagerRepository.joinPath(dir, withExtension)
+
+            val startedAt = System.currentTimeMillis()
+            _state.update {
+                it.copy(operation = FileOperation(
+                    label = ksuApp.getString(com.vorthas.yusu.R.string.fm_compressing, sources.size),
+                    current = 0, total = sources.size,
+                    kind = FileOperationKind.COMPRESS,
+                ))
+            }
+            var failure: String? = null
+            val result = runCatching {
+                FileManagerRepository.compress(
+                    sources = sources,
+                    archivePath = archivePath,
+                    format = format,
+                    cancelled = { operationCancelled.get() },
+                    onProgress = { done ->
+                        _state.update { state ->
+                            state.operation?.copy(current = done)?.let { state.copy(operation = it) } ?: state
+                        }
+                    },
+                )
+            }.onFailure {
+                FileManagerRepository.logFailure("compress $archivePath", it)
+                failure = it.message
+            }.getOrNull()
+
+            if (!operationCancelled.get()) {
+                val elapsed = System.currentTimeMillis() - startedAt
+                if (elapsed < OPERATION_MIN_VISIBLE_MS) delay(OPERATION_MIN_VISIBLE_MS - elapsed)
+                _state.update { it.copy(operation = null) }
+                message(
+                    when {
+                        result == null -> ksuApp.getString(
+                            com.vorthas.yusu.R.string.fm_compress_failed,
+                            failure?.takeIf { it.isNotBlank() } ?: "未知错误",
+                        )
+                        result.cancelled -> ksuApp.getString(com.vorthas.yusu.R.string.fm_compress_cancelled)
+                        else -> ksuApp.getString(
+                            com.vorthas.yusu.R.string.fm_compress_complete,
+                            result.files, withExtension,
+                        )
+                    }
+                )
+                clearSelection(pane)
+                refresh(pane)
+            }
+        }
+
+    /** Extract selected archives into the opposite pane (the existing MT-style behaviour). */
+    fun extract() {
         val state = _state.value
         val pane = state.activePane
         val target = 1 - pane
-        val dir = state.panes.getOrNull(target)?.path ?: state.panes.getOrNull(pane)?.path ?: return@launch
+        val dir = state.panes.getOrNull(target)?.path ?: state.panes.getOrNull(pane)?.path ?: return
+        extractInto(dir, refreshPanes = listOf(pane, target))
+    }
+
+    /**
+     * Extract selected archives into the pane where they were selected. When browsing
+     * inside an archive, land in that archive file's parent directory instead of trying
+     * to write into the virtual path.
+     */
+    fun extractHere() {
+        val state = _state.value
+        val pane = state.activePane
+        val rawDir = state.panes.getOrNull(pane)?.path ?: return
+        val virtual = FileViewerRepository.parseArchiveVirtual(rawDir)
+        val dir = virtual?.let { FileManagerRepository.parent(it.first) } ?: rawDir
+        extractInto(dir, refreshPanes = listOf(pane))
+    }
+
+    private fun extractInto(dir: String, refreshPanes: List<Int>) = viewModelScope.launch(Dispatchers.IO) {
+        operationCancelled.set(false)
+        val state = _state.value
+        val pane = state.activePane
         val archives = state.panes.getOrNull(pane)?.selected.orEmpty()
             .filter { FileViewerRepository.archiveKind(it) != null }
             .toList()
@@ -439,12 +537,13 @@ class FileManagerViewModel : ViewModel() {
         }
 
         // Visible progress from the first frame: the operation overlay stays up for at
-        // least EXTRACT_MIN_VISIBLE_MS so even a tiny archive gives unambiguous feedback.
+        // least OPERATION_MIN_VISIBLE_MS so even a tiny archive gives unambiguous feedback.
         val startedAt = System.currentTimeMillis()
         _state.update {
             it.copy(operation = FileOperation(
                 label = ksuApp.getString(com.vorthas.yusu.R.string.fm_extracting, archives.size),
                 current = 0, total = archives.size,
+                kind = FileOperationKind.EXTRACT,
             ))
         }
         var files = 0
@@ -459,10 +558,11 @@ class FileManagerViewModel : ViewModel() {
                         index + 1, archives.size, archive.substringAfterLast('/'),
                     ),
                     current = index + 1, total = archives.size,
+                    kind = FileOperationKind.EXTRACT,
                 ))
             }
             val result = runCatching {
-                FileManagerRepository.extract(archive, dir) { extractCancelled.get() }
+                FileManagerRepository.extract(archive, dir) { operationCancelled.get() }
             }
                 .onFailure {
                     FileManagerRepository.logFailure("extract $archive", it)
@@ -470,11 +570,11 @@ class FileManagerViewModel : ViewModel() {
                 }
                 .getOrNull()
             if (result == null) failed++ else files += result.files
-            if (extractCancelled.get()) break
+            if (operationCancelled.get()) break
         }
-        if (extractCancelled.get()) return@launch
+        if (operationCancelled.get()) return@launch
         val elapsed = System.currentTimeMillis() - startedAt
-        if (elapsed < EXTRACT_MIN_VISIBLE_MS) delay(EXTRACT_MIN_VISIBLE_MS - elapsed)
+        if (elapsed < OPERATION_MIN_VISIBLE_MS) delay(OPERATION_MIN_VISIBLE_MS - elapsed)
         _state.update { it.copy(operation = null) }
 
         val summary = ksuApp.getString(
@@ -485,10 +585,9 @@ class FileManagerViewModel : ViewModel() {
         } else ""
         message(summary)
         clearSelection(pane)
-        // Files land in the OPPOSITE pane, so that pane must be refreshed too. Without
-        // this the listing stays stale and users think the extraction did nothing.
-        refresh(pane)
-        refresh(target)
+        // Refresh every pane that can see the new folders. Without this the listing
+        // stays stale and users think the extraction did nothing.
+        refreshPanes.distinct().forEach(::refresh)
     }
 
     fun newFolder(pane: Int, name: String) = viewModelScope.launch(Dispatchers.IO) {

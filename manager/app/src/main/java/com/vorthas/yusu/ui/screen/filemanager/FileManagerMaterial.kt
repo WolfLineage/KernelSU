@@ -3,13 +3,21 @@ package com.vorthas.yusu.ui.screen.filemanager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
+import java.net.URLConnection
+import java.util.UUID
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -34,6 +42,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -117,6 +126,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.zIndex
@@ -140,10 +150,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import com.vorthas.yusu.R
+import com.vorthas.yusu.data.filemanager.CompressFormat
 import com.vorthas.yusu.data.filemanager.FileEntry
 import com.vorthas.yusu.data.filemanager.FileKind
 import com.vorthas.yusu.data.filemanager.FileManagerRepository
@@ -157,11 +169,22 @@ import com.vorthas.yusu.ui.screen.terminal.PIPE_EXEC_ROOT_PREFIX
 import com.vorthas.yusu.ui.screen.terminal.PIPE_EXEC_BIN_PREFIX
 import com.vorthas.yusu.ui.screen.terminal.PIPE_EXEC_BIN_ROOT_PREFIX
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** Pull-to-refresh gesture: finger travel needed to arm the refresh. */
+private const val PULL_REFRESH_THRESHOLD_PX = 280f
+/** The list follows the finger at this fraction of the travelled distance. */
+private const val PULL_FOLLOW_DAMPING = 0.6f
+/** Upper bound of the damped follow distance, in pixels. */
+private const val PULL_MAX_OFFSET_PX = 140f
+/** Spring-back duration; the loading reveal runs inside this window. */
+private const val PULL_REBOUND_DURATION_MS = 360
 
 internal enum class DialogKind { NEW_FOLDER, RENAME }
 
@@ -187,6 +210,62 @@ private fun isApkEntry(entry: FileEntry): Boolean {
     if (name.endsWith(".apk", true) || name.endsWith(".apks", true)) return true
     // IM/ downloader apps append a numeric suffix to duplicates: foo.apk.1, foo.apk.2 …
     return name.contains(Regex("\\.apk\\.\\d+$", RegexOption.IGNORE_CASE))
+}
+
+/**
+ * Build shareable content Uris. Files the app process can read are exposed directly;
+ * privileged paths (/data/adb, root-only dirs) are copied to the app cache first so
+ * third-party apps can actually open the content.
+ */
+private fun prepareShareUris(context: Context, paths: List<String>): List<Uri> {
+    val uris = mutableListOf<Uri>()
+    for (path in paths) {
+        val source = File(path)
+        val shareFile = if (source.isFile && source.canRead()) {
+            source
+        } else {
+            val cached = File(context.cacheDir, "share/${UUID.randomUUID()}/${source.name}")
+            cached.parentFile?.mkdirs()
+            FileManagerRepository.openStream(path).use { input ->
+                cached.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+            }
+            cached
+        }
+        uris += FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile)
+    }
+    return uris
+}
+
+/** Launch an MT-style share chooser for one or several already prepared Uris. */
+private fun launchShare(context: Context, paths: List<String>, uris: List<Uri>) {
+    if (uris.isEmpty()) {
+        Toast.makeText(context, "分享失败", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val singleMime = paths.singleOrNull()?.let {
+        URLConnection.guessContentTypeFromName(it.substringAfterLast('/'))
+    }
+    val intent = if (uris.size == 1) {
+        Intent(Intent.ACTION_SEND).apply {
+            type = singleMime ?: "*/*"
+            putExtra(Intent.EXTRA_STREAM, uris.first())
+        }
+    } else {
+        Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "*/*"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+        }
+    }
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    intent.putExtra(
+        Intent.EXTRA_SUBJECT,
+        if (paths.size == 1) paths.first().substringAfterLast('/') else "${paths.size} 个文件",
+    )
+    runCatching {
+        context.startActivity(Intent.createChooser(intent, "分享到"))
+    }.onFailure {
+        Toast.makeText(context, "没有可用的分享应用", Toast.LENGTH_SHORT).show()
+    }
 }
 
 /** MT Manager type-tile colours, sampled from its file list (grey folder, blue scripts, ...). */
@@ -880,6 +959,10 @@ internal fun PaneMaterial(
     var scriptPipe by remember { mutableStateOf(executionPrefs.load().pipe) }
     var scriptSettings by remember { mutableStateOf(false) }
     var contextPath by remember { mutableStateOf<String?>(null) }
+    // Long-press "compress" opens a small MT-style dialog with a name and format.
+    var compressTargets by remember { mutableStateOf<List<String>?>(null) }
+    var compressName by rememberSaveable { mutableStateOf("") }
+    var compressFormat by rememberSaveable { mutableStateOf(CompressFormat.ZIP) }
     var deleteTarget by remember { mutableStateOf<String?>(null) }
     var infoTarget by remember { mutableStateOf<String?>(null) }
     // MT-style permission editor state: 3x3 checkbox matrix (owner/group/other x r/w/x)
@@ -920,6 +1003,7 @@ internal fun PaneMaterial(
     var searchResults by remember { mutableStateOf<List<String>?>(null) }
     var searching by remember { mutableStateOf(false) }
     val searchScope = rememberCoroutineScope()
+    val shareScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     // Scroll to a file revealed from an external "Open with" intent. The first
     // row is the __parent__ item, so file rows are offset by one.
@@ -929,6 +1013,13 @@ internal fun PaneMaterial(
         if (row >= 0) listState.animateScrollToItem(row + 1)
     }
     val refreshHolder = remember { object { var lastRefreshAt = 0L } }
+    // Pull-to-refresh motion. The gesture only moves the list and fires
+    // onPullRefresh(index); the rebound/reveal is driven by the per-pane
+    // reboundToken in the ViewModel. No shared gesture state is involved,
+    // so two fingers pulling both panes at once cannot cross-trigger.
+    val pullOffset = remember { Animatable(0f) }
+    val pullScope = rememberCoroutineScope()
+    var pullJob by remember { mutableStateOf<Job?>(null) }
     var pathInput by rememberSaveable(pane.path) { mutableStateOf(pane.path) }
     Column(
         modifier = modifier
@@ -948,15 +1039,22 @@ internal fun PaneMaterial(
                     actions.onActivePane(index)
                     var pulled = 0f
                     var refreshArmed = false
+                    // Per-gesture local flag: suppresses a second trigger while
+                    // this finger is still down. It never drives the rebound.
+                    var triggered = false
                     do {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id }
                         if (change != null && !change.isConsumed) {
                             val dy = change.positionChange().y
-                            // IMPORTANT: arm on CUMULATED distance, not the per-event
-                            // delta — a smooth swipe moves ~2px per event and would
-                            // never cross the per-event touch slop threshold.
-                            if (!refreshArmed) {
+                            if (triggered) {
+                                // Threshold fired: freeze the offset here. The
+                                // spring-back is owned by the reboundToken effect.
+                                if (dy != 0f) change.consume()
+                            } else if (!refreshArmed) {
+                                // IMPORTANT: arm on CUMULATED distance, not the per-event
+                                // delta — a smooth swipe moves ~2px per event and would
+                                // never cross the per-event touch slop threshold.
                                 val atTop = listState.firstVisibleItemIndex == 0 &&
                                     listState.firstVisibleItemScrollOffset == 0
                                 if (atTop && dy > 0) {
@@ -971,17 +1069,30 @@ internal fun PaneMaterial(
                             } else {
                                 pulled += dy
                                 change.consume()
-                                if (pulled > 200f) {
-                                    pulled = -1e6f // once per gesture
+                                // Damped follow: the list lags behind the finger and
+                                // saturates, but the gesture threshold is unchanged.
+                                val target = (pulled * PULL_FOLLOW_DAMPING)
+                                    .coerceAtMost(PULL_MAX_OFFSET_PX)
+                                pullJob?.cancel()
+                                pullJob = pullScope.launch { pullOffset.snapTo(target) }
+                                if (pulled > PULL_REFRESH_THRESHOLD_PX) {
                                     val now = System.currentTimeMillis()
                                     if (now - refreshHolder.lastRefreshAt > 800L) {
                                         refreshHolder.lastRefreshAt = now
-                                        actions.onRefresh()
+                                        triggered = true
+                                        actions.onPullRefresh(index)
                                     }
                                 }
                             }
                         }
                     } while (event.changes.any { it.pressed })
+                    if (refreshArmed && !triggered) {
+                        // Released short of the threshold: plain spring-back, no reveal.
+                        pullJob?.cancel()
+                        pullJob = pullScope.launch {
+                            pullOffset.animateTo(0f, tween(200, easing = LinearOutSlowInEasing))
+                        }
+                    }
                 }
             },
     ) {
@@ -1029,16 +1140,56 @@ internal fun PaneMaterial(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
             )
         }
-        // Loading feedback is drawn INSIDE a Box that overlays the list, so showing or
-        // hiding it never consumes layout space (the old inline bar shifted every row
-        // down by ~4 dp). The list is blurred and covered by a clearly darker scrim so
-        // the busy state is unmistakable, then a centered spinner names the state.
+        // Navigation and ordinary refreshes keep the original reveal: one blank
+        // frame, then a fast alpha rise and a slower blur clear. A pull-to-refresh
+        // instead holds its gesture offset until the threshold fires, and reveals
+        // the list while it springs back to the top.
+        val revealAlpha = remember { Animatable(1f) }
+        val revealBlur = remember { Animatable(0f) }
+        // The ViewModel advances reboundToken together with refreshTick only for
+        // pull-to-refresh, on the pane that received the gesture. Comparing it
+        // here keeps the rebound keyed to a completed refresh signal instead of
+        // a transient gesture flag shared across coroutines.
+        val lastReboundToken = remember { mutableIntStateOf(pane.reboundToken) }
+        LaunchedEffect(pane.refreshTick) {
+            val fromPull = pane.reboundToken != lastReboundToken.intValue
+            lastReboundToken.intValue = pane.reboundToken
+            revealAlpha.snapTo(0f)
+            revealBlur.snapTo(8f)
+            delay(16) // one blank frame; no extra wait is added to the directory load
+            if (fromPull) {
+                // Rebound and reveal share one window: the list fades in from
+                // blurred while it travels back to its resting position.
+                pullJob?.cancel()
+                launch {
+                    pullOffset.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(
+                            PULL_REBOUND_DURATION_MS,
+                            easing = LinearOutSlowInEasing,
+                        ),
+                    )
+                }
+                launch { revealAlpha.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
+                revealBlur.animateTo(0f, tween(320, easing = LinearOutSlowInEasing))
+            } else {
+                launch { revealAlpha.animateTo(1f, tween(120, easing = FastOutSlowInEasing)) }
+                revealBlur.animateTo(0f, tween(240, easing = LinearOutSlowInEasing))
+            }
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (pane.loading) Modifier.blur(4.dp) else Modifier),
+                    // Read the Animatable in the layout phase: every animation frame
+                    // then relayouts the list without recomposing its contents.
+                    .offset { IntOffset(0, pullOffset.value.roundToInt()) }
+                    .alpha(revealAlpha.value)
+                    .then(
+                        if (revealBlur.value > 0.1f) Modifier.blur(revealBlur.value.dp)
+                        else Modifier,
+                    ),
             ) {
             if (pane.path != "/") {
                 item(key = "__parent__") {
@@ -1079,26 +1230,9 @@ internal fun PaneMaterial(
             }
             }
 
-            // Darker scrim + blurred listing: the busy state is obvious without a
-            // spinner. Drawn on top of the list with matchParentSize so it never
-            // changes the list's measured height.
-            androidx.compose.animation.AnimatedVisibility(
-                visible = pane.loading,
-                enter = fadeIn(tween(120)),
-                exit = fadeOut(tween(180)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(Color.Black.copy(alpha = 0.38f)),
-                )
-            }
-            // Indeterminate bar pinned over the top edge — the only refresh indicator.
-            androidx.compose.animation.AnimatedVisibility(
-                visible = pane.loading,
-                enter = fadeIn(tween(120)),
-                exit = fadeOut(tween(180)),
-            ) {
+            // Progress bar appears instantly (no fade-in). The list itself is the
+            // only animated layer, so the reveal stays under 100 ms end to end.
+            if (pane.loading) {
                 LinearProgressIndicator(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -1143,7 +1277,15 @@ internal fun PaneMaterial(
                                 renameInput = path.substringAfterLast('/')
                                 contextPath = null
                             },
-                            MtCtx(Icons.Filled.ZoomOutMap, "压缩", enabled = false) { contextPath = null },
+                            MtCtx(Icons.Filled.ZoomOutMap, "压缩", enabled = true) {
+                                // The long-pressed target may not be in the selection; carry
+                                // its path explicitly instead of relying on a delayed state update.
+                                compressTargets = if (wasSelected) pane.selected.toList() else listOf(path)
+                                val base = path.substringAfterLast('/')
+                                compressName = base.substringBeforeLast('.').ifBlank { base }
+                                compressFormat = CompressFormat.ZIP
+                                contextPath = null
+                            },
                             MtCtx(Icons.Filled.Info, "属性", enabled = true) {
                                 infoTarget = path
                                 val octal = FileManagerRepository.symbolicToOctal(
@@ -1164,8 +1306,28 @@ internal fun PaneMaterial(
                                 if (!wasSelected) actions.onSelectOnly(index, path)
                                 actions.onExtract(); contextPath = null
                             },
+                            MtCtx(Icons.Filled.Unarchive, "解压到当前", enabled = true) {
+                                if (!wasSelected) actions.onSelectOnly(index, path)
+                                actions.onExtractHere(); contextPath = null
+                            },
                             MtCtx(Icons.Filled.MoreVert, "打开方式...", enabled = true) {
                                 actions.onOpenEditor(path); contextPath = null
+                            },
+                            MtCtx(Icons.Filled.Share, "分享", enabled = true) {
+                                val candidates = if (wasSelected) pane.selected.toList() else listOf(path)
+                                shareScope.launch(Dispatchers.IO) {
+                                    val files = candidates.filterNot { FileManagerRepository.isDirectory(it) }
+                                    if (files.isEmpty()) {
+                                        withContext(Dispatchers.Main) {
+                                            Toast.makeText(context, "文件夹请先压缩后分享", Toast.LENGTH_SHORT).show()
+                                        }
+                                    } else {
+                                        val uris = runCatching { prepareShareUris(context, files) }
+                                            .getOrDefault(emptyList())
+                                        withContext(Dispatchers.Main) { launchShare(context, files, uris) }
+                                    }
+                                }
+                                contextPath = null
                             },
                             MtCtx(Icons.Filled.Bookmark, if (state.bookmarks.any { it.path == path }) "取消书签" else "添加书签", enabled = true) {
                                 actions.onToggleBookmark(path); contextPath = null
@@ -1194,6 +1356,62 @@ internal fun PaneMaterial(
                     }
                 },
                 confirmButton = {},
+            )
+        }
+
+        compressTargets?.let { targets ->
+            AlertDialog(
+                onDismissRequest = { compressTargets = null },
+                containerColor = dialogSurface(),
+                titleContentColor = dialogText(),
+                textContentColor = dialogText(),
+                title = { Text(stringResource(R.string.fm_compress_title)) },
+                text = {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        Text(
+                            "${targets.size} 个项目",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = toolMutedColor(),
+                        )
+                        OutlinedTextField(
+                            value = compressName,
+                            onValueChange = { compressName = it },
+                            singleLine = true,
+                            label = { Text(stringResource(R.string.fm_compress_name)) },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            colors = dialogFieldColors(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        listOf(CompressFormat.ZIP, CompressFormat.TAR, CompressFormat.SEVEN_Z).forEach { format ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().clickable { compressFormat = format },
+                            ) {
+                                RadioButton(
+                                    selected = compressFormat == format,
+                                    onClick = { compressFormat = format },
+                                )
+                                Text(
+                                    format.name + format.extension,
+                                    color = dialogText(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        actions.onCompress(targets, compressName, compressFormat)
+                        compressTargets = null
+                    }) { Text(stringResource(android.R.string.ok)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { compressTargets = null }) {
+                        Text(stringResource(android.R.string.cancel))
+                    }
+                },
             )
         }
 
@@ -1240,6 +1458,11 @@ internal fun PaneMaterial(
                             actions.onExtract()
                             apkTarget = null
                         }) { Text("解压到对面") }
+                        TextButton(onClick = {
+                            if (!pane.selected.contains(path)) actions.onSelectOnly(index, path)
+                            actions.onExtractHere()
+                            apkTarget = null
+                        }) { Text("解压到当前") }
                         TextButton(onClick = { apkTarget = null }) { Text(stringResource(android.R.string.cancel)) }
                     }
                 },

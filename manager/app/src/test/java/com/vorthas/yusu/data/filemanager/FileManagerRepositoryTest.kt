@@ -1,11 +1,14 @@
 package com.vorthas.yusu.data.filemanager
 
+import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorOutputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
+import java.util.zip.ZipFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -178,6 +181,107 @@ class FileManagerRepositoryTest {
         } finally {
             tempRoot.deleteRecursively()
         }
+    }
+
+    @Test
+    fun compressionWritesFolderTreeInEverySupportedFormat() {
+        val tempRoot = Files.createTempDirectory("fm-compress-test").toFile()
+        try {
+            val dir = File(tempRoot, "src").apply { mkdirs() }
+            val nested = File(dir, "nested").apply { mkdirs() }
+            val a = File(dir, "a.txt").apply { writeText("A") }
+            val b = File(nested, "b.txt").apply { writeText("B") }
+            val (entries, skipped) = FileManagerRepository.collectCompressSources(
+                sources = listOf(dir.path),
+                isDirectory = { File(it).isDirectory },
+                isLink = { false },
+                listChildren = { path ->
+                    File(path).listFiles()?.map {
+                        FileEntry(it.path, it.name, it.isDirectory, it.length(), it.lastModified(), "")
+                    } ?: emptyList()
+                },
+                sizeOf = { File(it).length() },
+                cancelled = { false },
+            )
+            assertEquals(0, skipped)
+            assertEquals(
+                listOf("src/", "src/a.txt", "src/nested/", "src/nested/b.txt"),
+                entries.map { it.name },
+            )
+            assertEquals(
+                setOf(a.path.replace('\\', '/'), b.path.replace('\\', '/')),
+                entries.mapNotNull { it.path }.map { it.replace('\\', '/') }.toSet(),
+            )
+
+            fun localInput(path: String) = File(path).inputStream()
+            val zip = File(tempRoot, "out.zip")
+            val zipResult = zip.outputStream().use {
+                FileManagerRepository.compressStream(entries, it, CompressFormat.ZIP, ::localInput, { false })
+            }
+            assertEquals(2, zipResult.files)
+            assertEquals(false, zipResult.cancelled)
+            ZipFile(zip).use { z ->
+                assertEquals(4, z.size())
+                assertEquals("B", z.getInputStream(z.getEntry("src/nested/b.txt")).bufferedReader().readText())
+            }
+
+            val tar = File(tempRoot, "out.tar")
+            val tarResult = tar.outputStream().use {
+                FileManagerRepository.compressStream(entries, it, CompressFormat.TAR, ::localInput, { false })
+            }
+            assertEquals(2, tarResult.files)
+            TarArchiveInputStream(tar.inputStream()).use { input ->
+                val names = mutableListOf<String>()
+                var entry = input.nextEntry
+                while (entry != null) {
+                    names += entry.name
+                    entry = input.nextEntry
+                }
+                assertEquals(listOf("src/", "src/a.txt", "src/nested/", "src/nested/b.txt"), names)
+            }
+
+            val sevenZ = File(tempRoot, "out.7z")
+            val sevenZResult = FileManagerRepository.compressSevenZ(entries, sevenZ, ::localInput, { false })
+            assertEquals(2, sevenZResult.files)
+            SevenZFile.builder().setFile(sevenZ).get().use { input ->
+                val names = mutableListOf<String>()
+                var entry = input.nextEntry
+                while (entry != null) {
+                    names += entry.name
+                    entry = input.nextEntry
+                }
+                assertEquals(listOf("src/", "src/a.txt", "src/nested/", "src/nested/b.txt"), names)
+            }
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun compressionCancelsWithoutPartialOutput() {
+        val tempRoot = Files.createTempDirectory("fm-compress-cancel").toFile()
+        try {
+            val src = File(tempRoot, "a.txt").apply { writeText("hello") }
+            val entries = listOf(CompressSource("a.txt", src.path, false, src.length()))
+            val output = File(tempRoot, "out.zip")
+            val result = output.outputStream().use {
+                FileManagerRepository.compressStream(entries, it, CompressFormat.ZIP, { File(it).inputStream() }, { true })
+            }
+            assertEquals(true, result.cancelled)
+            assertEquals(0, result.files)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun extractionCreatesArchiveNamedFolder() {
+        assertEquals("/sdcard/Download/foo", FileManagerRepository.extractionDestination("/sdcard/Download/", "/sdcard/Download/foo.zip"))
+        assertEquals("/sdcard/foo", FileManagerRepository.extractionDestination("/sdcard", "/tmp/foo.tar.gz"))
+        assertEquals("/sdcard/foo", FileManagerRepository.extractionDestination("/sdcard", "/tmp/foo.tar.bz2"))
+        assertEquals("/sdcard/foo", FileManagerRepository.extractionDestination("/sdcard", "/tmp/foo.7z"))
+        assertEquals("/sdcard/foo.txt", FileManagerRepository.extractionDestination("/sdcard", "/tmp/foo.txt.xz"))
+        assertEquals("/sdcard/archive", FileManagerRepository.extractionDestination("/sdcard", "/tmp/.zip"))
     }
 
     @Test
