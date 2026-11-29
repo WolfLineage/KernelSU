@@ -200,6 +200,9 @@ enum Debug {
         /// switch to gloabl mount namespace
         #[arg(short, long, default_value = "false")]
         global_mnt: bool,
+        /// optional arguments passed to the spawned shell
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
+        args: Vec<String>,
     },
 
     /// Get kernel version
@@ -726,7 +729,7 @@ pub fn run() -> Result<()> {
                 println!("Kernel Version: {}", ksucalls::get_version());
                 Ok(())
             }
-            Debug::Su { global_mnt } => crate::su::grant_root(global_mnt),
+            Debug::Su { global_mnt, args } => crate::su::grant_root(global_mnt, &args),
             Debug::Test => assets::ensure_binaries(false),
             Debug::ExtractBinary { name, path } => {
                 let data = assets::get_asset_data(&name)?;
@@ -835,4 +838,46 @@ pub fn run() -> Result<()> {
         log::error!("Error: {e:?}");
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_su_parses_optional_shell_args() {
+        let bare = Args::try_parse_from(["ksud", "debug", "su"]).unwrap();
+        assert!(matches!(
+            bare.command,
+            Commands::Debug {
+                command: Debug::Su {
+                    global_mnt: false,
+                    ref args
+                }
+            } if args.is_empty()
+        ));
+
+        let global = Args::try_parse_from(["ksud", "debug", "su", "-g"]).unwrap();
+        assert!(matches!(
+            global.command,
+            Commands::Debug {
+                command: Debug::Su {
+                    global_mnt: true,
+                    ref args
+                }
+            } if args.is_empty()
+        ));
+
+        let with_cmd =
+            Args::try_parse_from(["ksud", "debug", "su", "--", "-c", "echo hi"]).unwrap();
+        assert!(matches!(
+            with_cmd.command,
+            Commands::Debug {
+                command: Debug::Su {
+                    global_mnt: false,
+                    ref args
+                }
+            } if args == &["-c", "echo hi"]
+        ));
+    }
 }

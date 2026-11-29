@@ -5,7 +5,6 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import com.vorthas.yusu.ksuApp
-import com.topjohnwu.superuser.Shell
 import java.io.File
 
 /**
@@ -62,7 +61,7 @@ object UriPathResolver {
     private fun existsRoot(path: String): Boolean {
         if (path.isBlank()) return false
         return runCatching {
-            Shell.getShell().newJob().add("[ -e ${shellQuote(path)} ]").exec().isSuccess
+            getRootShell().newJob().add("[ -e ${shellQuote(path)} ]").to(ArrayList(), null).exec().isSuccess
         }.getOrDefault(false)
     }
 
@@ -181,7 +180,7 @@ object UriPathResolver {
         val out = mutableListOf<String>()
         val err = mutableListOf<String>()
         val cmd = "find /data/media/0 -maxdepth 8 -type f -name ${shellQuote(name)} 2>/dev/null | head -n 8"
-        val result = Shell.getShell().newJob().add(cmd).to(out, err).exec()
+        val result = getRootShell().newJob().add(cmd).to(out, err).exec()
         if (!result.isSuccess) return null
         out.map(String::trim)
             .firstOrNull(::existsRoot)
@@ -192,7 +191,7 @@ object UriPathResolver {
     private fun resolveViaRootShell(uri: Uri): String? = runCatching {
         val out = mutableListOf<String>()
         val err = mutableListOf<String>()
-        val result = Shell.getShell().newJob()
+        val result = getRootShell().newJob()
             .add("content query --uri ${shellQuote(uri.toString())}")
             .to(out, err).exec()
         if (!result.isSuccess) return null

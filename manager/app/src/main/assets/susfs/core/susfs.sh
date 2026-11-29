@@ -2,7 +2,6 @@
 # Native SuSFS CLI for YuSU Manager. Ported from ReSuSFS (GPLv3).
 PATH=/data/adb/ksu/bin:/system/bin:/system/xbin:$PATH
 NATIVE_DIR="/data/adb/ksu/susfs"
-MODDIR="$NATIVE_DIR"
 PERSISTENT_DIR="/data/adb/ksu/susfs/config"
 USER_SCRIPTS_DIR="$PERSISTENT_DIR/scripts"
 POSTFS_SCRIPTS_FILE="$PERSISTENT_DIR/scripts_postfs.txt"
@@ -78,7 +77,7 @@ sync_cron_scripts() {
 		name=$(echo "$line" | cut -d' ' -f6-)
 		[ -z "$name" ] && continue
 		[ -f "$USER_SCRIPTS_DIR/$name" ] || { echo "[!] cron script not found, skipping: $name"; continue; }
-		echo "$schedule { echo \"[\$(date '+%Y-%m-%d %H:%M:%S')] START $name\"; sh $MODDIR/ReSuSFS.sh --run-script $USER_SCRIPTS_DIR/$name; echo \"[\$(date '+%Y-%m-%d %H:%M:%S')] END $name exit=\$?\"; } >> $PERSISTENT_DIR/cron.log 2>&1" >> "$tmp"
+		echo "$schedule { echo \"[\$(date '+%Y-%m-%d %H:%M:%S')] START $name\"; sh \"$NATIVE_DIR/core/susfs.sh\" --run-script \"$USER_SCRIPTS_DIR/$name\"; echo \"[\$(date '+%Y-%m-%d %H:%M:%S')] END $name exit=\$?\"; } >> \"$PERSISTENT_DIR/cron.log\" 2>&1" >> "$tmp"
 	done
 
 	busybox crontab -c "$CROND_DIR" "$tmp" 2>/dev/null
@@ -276,14 +275,13 @@ status_report() {
 }
 
 show_help () {
-	banner
-	echo "[%] $( grep '^description=' $MODDIR/module.prop | sed 's/description=//' )"
+	echo "YuSU native SuSFS $ENGINE_VERSION"
 	echo "usage:"
 	printf " --action \t\t\t\tfull apply (early+late stage)\n"
 	printf " --stage-early \t\t\t\tpost-fs-data stage only\n"
 	printf " --stage-late \t\t\t\tboot-completed stage only\n"
 	printf " --status \t\t\t\tshow susfs version / variant / enabled features\n"
-	printf " --status-report \t\t\tsilently refresh module.prop's live status line\n"
+	printf " --status-report \t\t\tsilently refresh status.txt's live status line\n"
 	printf "\n"
 	printf "if [file] is given it is appended (deduped) into the default list, then applied:\n"
 	printf " --apply-sus-paths [file] \t\tadd_sus_path from list\n"

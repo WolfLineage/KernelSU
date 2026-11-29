@@ -54,14 +54,46 @@ data class FlashResult(val code: Int, val err: String, val showReboot: Boolean) 
 }
 
 object KsuCli {
-    val SHELL: Shell = createRootShell()
-    val GLOBAL_MNT_SHELL: Shell = createRootShell(true)
+    @Volatile
+    private var shell: Shell? = null
+
+    @Volatile
+    private var globalMntShell: Shell? = null
+
+    val SHELL: Shell
+        get() = getRootShell()
+
+    val GLOBAL_MNT_SHELL: Shell
+        get() = getRootShell(true)
+
+    fun getOrCreateShell(globalMnt: Boolean = false): Shell = synchronized(this) {
+        val current = if (globalMnt) globalMntShell else shell
+        // Recreate if the cached shell exited or fell back before manager identity settled.
+        val canUpgrade = current != null && !current.isRoot &&
+            runCatching { Natives.isManager }.getOrDefault(false)
+        if (current != null && current.isAlive && !canUpgrade) {
+            return current
+        }
+        runCatching { current?.close() }
+        return createRootShell(globalMnt).also {
+            if (globalMnt) globalMntShell = it else shell = it
+        }
+    }
 }
 
-fun getRootShell(globalMnt: Boolean = false): Shell {
-    return if (globalMnt) KsuCli.GLOBAL_MNT_SHELL else {
-        KsuCli.SHELL
+fun getRootShell(globalMnt: Boolean = false): Shell = KsuCli.getOrCreateShell(globalMnt)
+
+/** Launch args for an interactive or `-c` root PTY session without relying on su_compat. */
+fun getRootPtyCommand(vararg shArgs: String): Array<String> {
+    val daemon = getKsuDaemonPath()
+    if (File(daemon).canExecute() && runCatching { Natives.isManager }.getOrDefault(false)) {
+        return if (shArgs.isEmpty()) {
+            arrayOf(daemon, "debug", "su")
+        } else {
+            arrayOf(daemon, "debug", "su", "--", *shArgs)
+        }
     }
+    return arrayOf("/system/bin/su", *shArgs)
 }
 
 inline fun <T> withNewRootShell(
@@ -528,7 +560,7 @@ fun downloadBoot(
         }
     }
 
-    val result = Shell.getShell().newJob().add(cmd).to(stdoutCallback, stderrCallback).exec()
+    val result = getRootShell().newJob().add(cmd).to(stdoutCallback, stderrCallback).exec()
     lkmFile?.delete()
     bootFile.delete()
     return FlashResult(result, false)

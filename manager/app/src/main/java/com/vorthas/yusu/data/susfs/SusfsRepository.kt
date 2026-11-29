@@ -4,6 +4,7 @@ import android.util.Log
 import com.topjohnwu.superuser.Shell
 import com.vorthas.yusu.BuildConfig
 import com.vorthas.yusu.ksuApp
+import com.vorthas.yusu.ui.util.getRootShell
 import java.io.File
 
 private const val NATIVE_DIR = "/data/adb/ksu/susfs"
@@ -13,8 +14,9 @@ private const val LEGACY_LKM_DIR = "/data/adb/ReSuSFS_LKM"
 private const val CLI = "/data/adb/ksu/bin/ReSuSFS"
 private const val SUSFS_BIN = "/data/adb/ksu/bin/ksu_susfs"
 private const val HOOKS_DIR = "/data/adb/ksu/susfs/hooks"
-private const val POST_FS_HOOK = "/data/adb/ksu/susfs/hooks/post-fs-data.d/zz_yusu_susfs.sh"
-private const val BOOT_HOOK = "/data/adb/ksu/susfs/hooks/boot-completed.d/zz_yusu_susfs.sh"
+private const val HOOK_FILE_NAME = "zz_yusu_susfs.sh"
+private const val POST_FS_HOOK = "$HOOKS_DIR/post-fs-data.d/$HOOK_FILE_NAME"
+private const val BOOT_HOOK = "$HOOKS_DIR/boot-completed.d/$HOOK_FILE_NAME"
 private const val POST_FS_LINK = "/data/adb/post-fs-data.d"
 private const val BOOT_LINK = "/data/adb/boot-completed.d"
 private const val SERVICE_LINK = "/data/adb/service.d"
@@ -103,12 +105,12 @@ object SusfsRepository {
     private fun exec(vararg cmd: String): Shell.Result {
         val out = mutableListOf<String>()
         val err = mutableListOf<String>()
-        return Shell.getShell().newJob().add(*cmd).to(out, err).exec()
+        return getRootShell().newJob().add(*cmd).to(out, err).exec()
     }
 
     private fun output(vararg cmd: String): String = exec(*cmd).out.joinToString("\n").trim()
 
-    fun isRoot(): Boolean = runCatching { Shell.getShell().isRoot }.getOrDefault(false)
+    fun isRoot(): Boolean = runCatching { getRootShell().isRoot }.getOrDefault(false)
 
     /**
      * ksu_susfs prints diagnostics to stdout, including failure lines such as
@@ -134,6 +136,11 @@ object SusfsRepository {
         ksuApp.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
             .getBoolean(KEY_INTEGRATION, true)
 
+    private fun removeHookCommand(link: String, hookFileName: String? = null): String {
+        val removeCopied = hookFileName?.let { "rm -f '$link/$it'; " }.orEmpty()
+        return "if [ -L '$link' ]; then rm -f '$link'; elif [ -d '$link' ]; then ${removeCopied}if [ -z \"\$(ls -A '$link')\" ]; then rmdir '$link'; fi; fi"
+    }
+
     /** Choose at LKM patch time whether the manager integrates SuSFS. */
     fun setIntegrationEnabled(enabled: Boolean): Result<String> = runCatching {
         ksuApp.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
@@ -141,8 +148,17 @@ object SusfsRepository {
         if (enabled) {
             install().getOrThrow()
         } else {
-            val result = exec("rm -f $POST_FS_LINK $BOOT_LINK $SERVICE_LINK $CLI")
-            if (!result.isSuccess) error("Failed to disable SuSFS integration")
+            val disableCmds = listOf(
+                removeHookCommand(POST_FS_LINK, HOOK_FILE_NAME),
+                removeHookCommand(BOOT_LINK, HOOK_FILE_NAME),
+                removeHookCommand(SERVICE_LINK),
+                "rm -f '$CLI'",
+            )
+            val failures = disableCmds.mapNotNull { cmd ->
+                val result = exec(cmd)
+                if (result.isSuccess) null else "$cmd -> ${result.err.firstOrNull().orEmpty()}"
+            }
+            if (failures.isNotEmpty()) error("Failed to disable SuSFS integration: ${failures.first()}")
             "SuSFS integration disabled"
         }
     }.onFailure { Log.e(TAG, "setIntegrationEnabled failed", it) }
@@ -264,12 +280,19 @@ object SusfsRepository {
             exec("test -x $NATIVE_DIR/core/susfs.sh").isSuccess &&
             exec("test -L $CLI").isSuccess
 
+    private val legacyEngineRegex = Regex("""native-[1-9](?:[^0-9]|$)""")
+
+    internal fun isLegacyEngineMarker(installed: String): Boolean =
+        legacyEngineRegex.containsMatchIn(installed)
+
     private fun installedMarker(kmi: String): String = "${BuildConfig.VERSION_CODE}:$ENGINE_MARKER:$kmi"
 
     /** Accept both symlink hooks and copied-in hooks; install() supports both layouts. */
-    private fun hookReady(link: String, hookFile: String? = null): Boolean {
-        val linkExists = exec("test -e $link").isSuccess || exec("test -L $link").isSuccess
-        return linkExists && (hookFile == null || exec("test -f $hookFile").isSuccess)
+    private fun hookReady(link: String, hookFileName: String? = null): Boolean {
+        if (hookFileName != null) {
+            return exec("test -f ${"$link/$hookFileName".shellQuote()}").isSuccess
+        }
+        return exec("test -e ${link.shellQuote()}").isSuccess || exec("test -L ${link.shellQuote()}").isSuccess
     }
 
     private fun isCurrent(): Boolean {
@@ -279,8 +302,8 @@ object SusfsRepository {
             exec("test -x $NATIVE_DIR/core/susfs.sh").isSuccess &&
             exec("test -x $SUSFS_BIN").isSuccess &&
             exec("test -L $CLI").isSuccess &&
-            hookReady(POST_FS_LINK, POST_FS_HOOK) &&
-            hookReady(BOOT_LINK, BOOT_HOOK) &&
+            hookReady(POST_FS_LINK, HOOK_FILE_NAME) &&
+            hookReady(BOOT_LINK, HOOK_FILE_NAME) &&
             hookReady(SERVICE_LINK) &&
             hasLkm(kmi)
     }
@@ -295,6 +318,7 @@ object SusfsRepository {
         val lkmName = lkmNameFor(kmi) ?: error("No bundled LKM for $kmi")
         val stage = stageAssets(kmi)
         val src = stage.absolutePath
+        val previousInstalled = output("cat $NATIVE_DIR/.installed 2>/dev/null")
 
         val commands = mutableListOf<String>().apply {
             add("mkdir -p $NATIVE_DIR/core $NATIVE_DIR/bin $CUSTOM_LKM_DIR $PERSISTENT_DIR/scripts $HOOKS_DIR/post-fs-data.d $HOOKS_DIR/boot-completed.d $HOOKS_DIR/service.d")
@@ -325,7 +349,10 @@ object SusfsRepository {
             add("if [ -d $SERVICE_LINK ] && [ -z \"\$(ls -A $SERVICE_LINK)\" ]; then rmdir $SERVICE_LINK; fi")
             add("if [ ! -e $SERVICE_LINK ]; then ln -s $HOOKS_DIR/service.d $SERVICE_LINK; fi")
             // Restore pristine defaults once when upgrading from a release that mutated them.
-            add("if grep -q 'native-[1-9]' $NATIVE_DIR/.installed 2>/dev/null; then cp -f $src/configs/*.txt $PERSISTENT_DIR/; cp -f $src/configs/scripts/*.sh $PERSISTENT_DIR/scripts/; fi")
+            if (isLegacyEngineMarker(previousInstalled)) {
+                add("cp -f $src/configs/*.txt $PERSISTENT_DIR/")
+                add("cp -f $src/configs/scripts/*.sh $PERSISTENT_DIR/scripts/")
+            }
             add("printf '%s' '${installedMarker(kmi)}' > $NATIVE_DIR/.installed")
         }
 
@@ -356,7 +383,7 @@ object SusfsRepository {
         val kmi = selectedKmi().orEmpty()
         val lkmName = lkmNameFor(kmi)
         val installed = exec("test -f $NATIVE_DIR/.installed").isSuccess
-        val integrated = hookReady(POST_FS_LINK, POST_FS_HOOK)
+        val integrated = hookReady(POST_FS_LINK, HOOK_FILE_NAME)
         val builtIn = exec("zcat /proc/config.gz 2>/dev/null | grep -q '^CONFIG_KSU_SUSFS=y'").isSuccess
         val versionRaw = output("$SUSFS_BIN show version 2>/dev/null")
         val variantRaw = output("$SUSFS_BIN show variant 2>/dev/null")

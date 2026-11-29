@@ -6,11 +6,15 @@ import com.topjohnwu.superuser.io.SuFile
 import com.topjohnwu.superuser.io.SuFileInputStream
 import com.topjohnwu.superuser.io.SuFileOutputStream
 import com.vorthas.yusu.ksuApp
+import com.vorthas.yusu.ui.util.getRootShell
 import org.apache.commons.compress.archivers.ArchiveEntry
 import org.apache.commons.compress.archivers.ArchiveInputStream
 import org.apache.commons.compress.archivers.ArchiveStreamFactory
+import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import java.io.BufferedInputStream
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.Locale
@@ -100,15 +104,11 @@ object FileManagerRepository {
     private fun String.shellQuote(): String = "'" + replace("'", "'\\''") + "'"
 
     /**
-     * Shell for all file-manager operations: libsu's DEFAULT root shell.
-     *
-     * KsuCli's custom shells (`libysd.so debug su [-g]`) went silently dead on the test
-     * device (every exec returned code=0 with EMPTY stdout, even for `echo hello`) after
-     * repeated self-reinstall churn, while libsu's default shell (`/system/bin/su`) kept
-     * working — SuFile fallback listings never broke. All mount namespaces on the device
-     * are identical (single mnt ns), so the global-mnt variant has no value here anyway.
+     * Shell for all file-manager operations: KsuCli's self-healing root shell (`libysd.so debug su`,
+     * falling back to `su` / `sh` only if unavailable). This keeps working even when `su_compat` is
+     * disabled, while `exec()` always attaches explicit output lists for libsu 6.0.0.
      */
-    private fun fmShell(): Shell = Shell.getShell()
+    private fun fmShell(): Shell = getRootShell()
 
     /** Bind SuFile to the default root shell so all checks/IO use a privileged session. */
     private fun rootFile(path: String): SuFile = SuFile(path).apply { setShell(fmShell()) }
@@ -562,8 +562,7 @@ sealed class InstallResult {
 
         val name = path.substringAfterLast('/').lowercase()
         val byName = when {
-            listOf("zip", "apk", "apks", "jar", "aar", "war", "tar", "gz", "tgz", "xz", "7z", "rar")
-                .any { name.endsWith(".$it") } -> FileKind.ARCHIVE
+            FileViewerRepository.archiveKind(path) != null -> FileKind.ARCHIVE
             listOf("so", "o", "elf").any { name.endsWith(".$it") } -> FileKind.ELF
             name.endsWith(".dex") -> FileKind.DEX
             listOf("png", "jpg", "jpeg", "gif", "webp", "bmp").any { name.endsWith(".$it") } -> FileKind.IMAGE
@@ -721,6 +720,37 @@ sealed class InstallResult {
         return if (result.isSuccess) null else result.err.joinToString("\n").ifBlank { "Move failed" }
     }
 
+    internal class ExtractTarget(
+        val mkdirs: (String) -> Unit,
+        val openOutput: (String) -> OutputStream,
+        val deleteFile: (String) -> Unit,
+    )
+
+    private fun writeStreamEntry(
+        input: InputStream,
+        outputPath: String,
+        io: ExtractTarget,
+        cancelled: () -> Boolean,
+    ): Boolean {
+        File(outputPath).parentFile?.let { io.mkdirs(it.path) }
+        io.openOutput(outputPath).use { out ->
+            val buffer = ByteArray(64 * 1024)
+            while (!cancelled()) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                out.write(buffer, 0, read)
+            }
+        }
+        // A cancelled mid-file write leaves a partial file; remove it so
+        // the destination never ends up with corrupt data.
+        return if (cancelled()) {
+            io.deleteFile(outputPath)
+            false
+        } else {
+            true
+        }
+    }
+
     /**
      * Extract an archive into [target]. Entry names are sanitized: absolute paths, '..'
      * components and backslash separators are rejected/normalized so an untrusted archive
@@ -731,13 +761,107 @@ sealed class InstallResult {
         target: String,
         cancelled: () -> Boolean = { false },
     ): ExtractResult {
+        val kind = FileViewerRepository.archiveKind(archivePath)
+        if (kind == FileViewerRepository.ArchiveKind.RAR) {
+            throw UnsupportedOperationException("当前构建不支持 RAR 格式")
+        }
+        val io = ExtractTarget(
+            mkdirs = { path -> rootFile(path).mkdirs() },
+            openOutput = { path -> SuFileOutputStream.open(rootFile(path)) },
+            deleteFile = { path -> runCatching { rootFile(path).delete() } },
+        )
+        if (kind == FileViewerRepository.ArchiveKind.SEVENZ) {
+            val local = FileViewerRepository.copyToCache(
+                archivePath,
+                ksuApp.cacheDir,
+                "arc",
+                512L * 1024 * 1024,
+            )
+            return try {
+                extractSevenZ(local, target, io, cancelled)
+            } finally {
+                runCatching { local.delete() }
+            }
+        }
+        return SuFileInputStream.open(rootFile(archivePath)).use { raw ->
+            extractStream(raw, archivePath, target, io, cancelled)
+        }
+    }
+
+    internal fun extractSevenZ(
+        local: File,
+        target: String,
+        io: ExtractTarget,
+        cancelled: () -> Boolean = { false },
+    ): ExtractResult {
         val directory = File(target)
-        rootFile(target).mkdirs()
+        io.mkdirs(target)
         var count = 0
         var skipped = 0
-        val input = SuFileInputStream.open(rootFile(archivePath))
-        val archive: ArchiveInputStream<out ArchiveEntry> =
-            ArchiveStreamFactory().createArchiveInputStream(BufferedInputStream(input))
+        SevenZFile.builder().setFile(local).get().use { sevenZ ->
+            var entry = sevenZ.nextEntry
+            while (entry != null && !cancelled()) {
+                val safeName = sanitizeEntry(entry.name)
+                if (safeName == null) {
+                    skipped++
+                } else {
+                    val output = File(directory, safeName)
+                    if (entry.isDirectory) {
+                        io.mkdirs(output.path)
+                    } else {
+                        sevenZ.getInputStream(entry).use { entryIn ->
+                            if (writeStreamEntry(entryIn, output.path, io, cancelled)) count++
+                        }
+                    }
+                }
+                entry = sevenZ.nextEntry
+            }
+        }
+        return ExtractResult(count, skipped)
+    }
+
+    internal fun extractStream(
+        raw: InputStream,
+        archivePath: String,
+        target: String,
+        io: ExtractTarget,
+        cancelled: () -> Boolean = { false },
+    ): ExtractResult {
+        val directory = File(target)
+        io.mkdirs(target)
+        val kind = FileViewerRepository.archiveKind(archivePath)
+        if (kind == FileViewerRepository.ArchiveKind.RAR) {
+            throw UnsupportedOperationException("当前构建不支持 RAR 格式")
+        }
+        if (FileViewerRepository.isSingleCompressed(archivePath)) {
+            val safeName = sanitizeEntry(FileViewerRepository.singleEntryName(archivePath)) ?: "entry.bin"
+            val output = File(directory, safeName)
+            FileViewerRepository.compressorInputStream(kind, raw).use { decompressed ->
+                val written = writeStreamEntry(decompressed, output.path, io, cancelled)
+                return ExtractResult(if (written) 1 else 0, 0)
+            }
+        }
+        val buffered = BufferedInputStream(raw)
+        val archive: ArchiveInputStream<out ArchiveEntry> = when (kind) {
+            FileViewerRepository.ArchiveKind.GZIP,
+            FileViewerRepository.ArchiveKind.BZIP2,
+            FileViewerRepository.ArchiveKind.XZ,
+            -> ArchiveStreamFactory().createArchiveInputStream(
+                ArchiveStreamFactory.TAR,
+                FileViewerRepository.compressorInputStream(kind, buffered),
+            )
+            FileViewerRepository.ArchiveKind.ZIP ->
+                ArchiveStreamFactory().createArchiveInputStream(ArchiveStreamFactory.ZIP, buffered)
+            FileViewerRepository.ArchiveKind.TAR ->
+                ArchiveStreamFactory().createArchiveInputStream(ArchiveStreamFactory.TAR, buffered)
+            FileViewerRepository.ArchiveKind.SEVENZ ->
+                error("7z archive requires local file extraction")
+            FileViewerRepository.ArchiveKind.RAR ->
+                throw UnsupportedOperationException("当前构建不支持 RAR 格式")
+            null -> ArchiveStreamFactory().createArchiveInputStream(buffered)
+        }
+        var count = 0
+        var skipped = 0
         archive.use { stream ->
             var entry: ArchiveEntry? = stream.nextEntry
             while (entry != null && !cancelled()) {
@@ -747,21 +871,9 @@ sealed class InstallResult {
                 } else {
                     val output = File(directory, safeName)
                     if (entry.isDirectory) {
-                        rootFile(output.path).mkdirs()
-                    } else {
-                        output.parentFile?.let { rootFile(it.path).mkdirs() }
-                        SuFileOutputStream.open(rootFile(output.path)).use { out ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (!cancelled()) {
-                                val read = stream.read(buffer)
-                                if (read <= 0) break
-                                out.write(buffer, 0, read)
-                            }
-                        }
-                        // A cancelled mid-file write leaves a partial file; remove it so
-                        // the destination never ends up with corrupt data.
-                        if (cancelled()) runCatching { rootFile(output.path).delete() }
-                        else count++
+                        io.mkdirs(output.path)
+                    } else if (writeStreamEntry(stream, output.path, io, cancelled)) {
+                        count++
                     }
                 }
                 entry = archive.nextEntry

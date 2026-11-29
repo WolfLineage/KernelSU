@@ -146,6 +146,9 @@ class FileManagerViewModel : ViewModel() {
     private fun listArchivePane(archive: String, dir: String): List<FileEntry> {
         val all = archiveListingCache[archive] ?: runCatching {
             FileViewerRepository.listArchive(archive, ksuApp.cacheDir).also { archiveListingCache[archive] = it }
+        }.onFailure { err ->
+            FileManagerRepository.logFailure("listArchive $archive", err)
+            message(err.message ?: "无法读取归档")
         }.getOrDefault(emptyList())
         val prefix = if (dir.isEmpty()) "" else "$dir/"
         val childrenNames = HashSet<String>()
@@ -427,9 +430,8 @@ class FileManagerViewModel : ViewModel() {
         val pane = state.activePane
         val target = 1 - pane
         val dir = state.panes.getOrNull(target)?.path ?: state.panes.getOrNull(pane)?.path ?: return@launch
-        val suffixes = listOf("zip", "jar", "apk", "apks", "war", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar")
         val archives = state.panes.getOrNull(pane)?.selected.orEmpty()
-            .filter { path -> suffixes.any { path.lowercase().endsWith(".$it") } }
+            .filter { FileViewerRepository.archiveKind(it) != null }
             .toList()
         if (archives.isEmpty()) {
             message(ksuApp.getString(com.vorthas.yusu.R.string.fm_extract_no_selection))
@@ -447,6 +449,7 @@ class FileManagerViewModel : ViewModel() {
         }
         var files = 0
         var failed = 0
+        var firstError: String? = null
         for (index in archives.indices) {
             val archive = archives[index]
             _state.update {
@@ -461,7 +464,10 @@ class FileManagerViewModel : ViewModel() {
             val result = runCatching {
                 FileManagerRepository.extract(archive, dir) { extractCancelled.get() }
             }
-                .onFailure { FileManagerRepository.logFailure("extract $archive", it) }
+                .onFailure {
+                    FileManagerRepository.logFailure("extract $archive", it)
+                    if (firstError == null) firstError = it.message
+                }
                 .getOrNull()
             if (result == null) failed++ else files += result.files
             if (extractCancelled.get()) break
@@ -474,7 +480,8 @@ class FileManagerViewModel : ViewModel() {
         val summary = ksuApp.getString(
             com.vorthas.yusu.R.string.fm_extract_complete, files, dir,
         ) + if (failed > 0) {
-            " " + ksuApp.getString(com.vorthas.yusu.R.string.fm_extract_failed_count, failed)
+            val detail = firstError?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+            " " + ksuApp.getString(com.vorthas.yusu.R.string.fm_extract_failed_count, failed) + detail
         } else ""
         message(summary)
         clearSelection(pane)
