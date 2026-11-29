@@ -20,10 +20,16 @@ use rustix::{
     thread::{Gid, Uid, set_thread_res_gid, set_thread_res_uid},
 };
 
-pub fn grant_root(global_mnt: bool) -> Result<()> {
+pub fn grant_root(global_mnt: bool, args: &[String]) -> Result<()> {
     crate::ksucalls::grant_root()?;
 
     let mut command = Command::new("sh");
+    command.args(args);
+    // add /data/adb/ksu/bin to PATH
+    add_path_to_env(defs::BINARY_DIR)?;
+    if PathBuf::from(defs::KSURC_PATH).exists() && env::var("ENV").is_err() {
+        command.env("ENV", defs::KSURC_PATH);
+    }
     let command = unsafe {
         command.pre_exec(move || {
             if global_mnt {
@@ -32,8 +38,8 @@ pub fn grant_root(global_mnt: bool) -> Result<()> {
             Result::Ok(())
         })
     };
-    // add /data/adb/yusu/bin to PATH
-    add_path_to_env(defs::BINARY_DIR)?;
+    umask(0o22);
+    utils::switch_cgroups();
     Err(command.exec().into())
 }
 
