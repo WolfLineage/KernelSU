@@ -2,6 +2,7 @@ package com.vorthas.yusu.ui.screen.terminal
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vorthas.yusu.ui.util.getRootPtyCommand
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -81,12 +82,12 @@ class TerminalViewModel : ViewModel() {
             }
             val args = when {
                 // The launcher reads the path from stdin, so it never enters argv.
-                pipe != null -> arrayOf(
-                    if (pipe.root) "/system/bin/su" else "/system/bin/sh",
-                    "-c",
-                    pipeLaunchScript(pipe.binary, pipe.root),
-                )
-                interactiveSu -> arrayOf("/system/bin/su") // real interactive root shell
+                pipe != null -> if (pipe.root) {
+                    getRootPtyCommand("-c", pipeLaunchScript(pipe.binary, true))
+                } else {
+                    arrayOf("/system/bin/sh", "-c", pipeLaunchScript(pipe.binary, false))
+                }
+                interactiveSu -> getRootPtyCommand() // real interactive root shell
                 command != null -> arrayOf("/system/bin/sh")
                 // Set the working directory before the interactive shell starts, so the
                 // initial `cd` is not echoed as the first line of the terminal.

@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import org.apache.commons.compress.archivers.ArchiveEntry
 import org.apache.commons.compress.archivers.ArchiveInputStream
 import org.apache.commons.compress.archivers.ArchiveStreamFactory
+import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
@@ -42,7 +43,7 @@ object FileViewerRepository {
         ".zip" to ArchiveKind.ZIP, ".apk" to ArchiveKind.ZIP, ".apks" to ArchiveKind.ZIP,
         ".jar" to ArchiveKind.ZIP, ".aar" to ArchiveKind.ZIP, ".war" to ArchiveKind.ZIP,
         ".xapk" to ArchiveKind.ZIP, ".mtz" to ArchiveKind.ZIP,
-        ".tar.gz" to ArchiveKind.TAR, ".tgz" to ArchiveKind.TAR, ".tar" to ArchiveKind.TAR,
+        ".tar.gz" to ArchiveKind.GZIP, ".tgz" to ArchiveKind.GZIP, ".tar" to ArchiveKind.TAR,
         ".gz" to ArchiveKind.GZIP, ".gzip" to ArchiveKind.GZIP,
         ".tar.bz2" to ArchiveKind.BZIP2, ".tbz2" to ArchiveKind.BZIP2, ".bz2" to ArchiveKind.BZIP2,
         ".tar.xz" to ArchiveKind.XZ, ".txz" to ArchiveKind.XZ, ".xz" to ArchiveKind.XZ,
@@ -54,14 +55,14 @@ object FileViewerRepository {
         return archiveSuffixes.firstOrNull { name.endsWith(it.first) }?.second
     }
 
-    private fun isTarVariant(path: String): Boolean {
+    internal fun isTarVariant(path: String): Boolean {
         val name = path.substringAfterLast('/').lowercase()
         return listOf(".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz").any { name.endsWith(it) }
     }
 
-    private fun compressorStream(path: String, local: File?): InputStream {
-        val input: InputStream = BufferedInputStream(local?.inputStream() ?: FileManagerRepository.openStream(path))
-        return when (archiveKind(path)) {
+    internal fun compressorInputStream(kind: ArchiveKind?, raw: InputStream): InputStream {
+        val input = if (raw is BufferedInputStream) raw else BufferedInputStream(raw)
+        return when (kind) {
             ArchiveKind.GZIP -> GzipCompressorInputStream(input)
             ArchiveKind.BZIP2 -> BZip2CompressorInputStream(input)
             ArchiveKind.XZ -> XZCompressorInputStream(input)
@@ -69,59 +70,80 @@ object FileViewerRepository {
         }
     }
 
+    private fun compressorStream(path: String, local: File?): InputStream {
+        val raw = local?.inputStream() ?: FileManagerRepository.openStream(path)
+        return compressorInputStream(archiveKind(path), raw)
+    }
+
     private fun archiveStream(path: String, local: File? = null): ArchiveInputStream<out ArchiveEntry> {
-        val input: InputStream = BufferedInputStream(local?.inputStream() ?: FileManagerRepository.openStream(path))
-        return when (archiveKind(path)) {
+        val kind = archiveKind(path)
+        if (kind == ArchiveKind.RAR) error("当前构建不支持 RAR 格式")
+        if (kind == ArchiveKind.SEVENZ) error("7z 格式需使用本地文件读取")
+        fun openRaw(): InputStream = BufferedInputStream(local?.inputStream() ?: FileManagerRepository.openStream(path))
+        return when (kind) {
             ArchiveKind.GZIP, ArchiveKind.BZIP2, ArchiveKind.XZ ->
                 ArchiveStreamFactory().createArchiveInputStream(
                     ArchiveStreamFactory.TAR, compressorStream(path, local),
                 )
-            ArchiveKind.ZIP -> ArchiveStreamFactory().createArchiveInputStream(ArchiveStreamFactory.ZIP, input)
-            ArchiveKind.TAR -> ArchiveStreamFactory().createArchiveInputStream(ArchiveStreamFactory.TAR, input)
-            ArchiveKind.SEVENZ -> ArchiveStreamFactory().createArchiveInputStream(ArchiveStreamFactory.SEVEN_Z, input)
-            ArchiveKind.RAR -> error("当前构建未内置 RAR 解析，请使用解压功能")
-            null -> ArchiveStreamFactory().createArchiveInputStream(input)
+            ArchiveKind.ZIP -> ArchiveStreamFactory().createArchiveInputStream(ArchiveStreamFactory.ZIP, openRaw())
+            ArchiveKind.TAR -> ArchiveStreamFactory().createArchiveInputStream(ArchiveStreamFactory.TAR, openRaw())
+            null -> ArchiveStreamFactory().createArchiveInputStream(openRaw())
         }
     }
 
-    private fun singleEntryName(path: String): String = path.substringAfterLast('/')
-        .removeSuffix(".gz").removeSuffix(".gzip").removeSuffix(".bz2").removeSuffix(".xz")
-        .ifBlank { "entry.bin" }
+    internal fun singleEntryName(path: String): String {
+        val base = path.substringAfterLast('/')
+        val lower = base.lowercase()
+        val ext = listOf(".gzip", ".gz", ".bz2", ".xz").firstOrNull { lower.endsWith(it) }
+        val stripped = if (ext != null) base.dropLast(ext.length) else base
+        return stripped.ifBlank { "entry.bin" }
+    }
 
-    private fun isSingleCompressed(path: String): Boolean =
+    internal fun isSingleCompressed(path: String): Boolean =
         archiveKind(path) in setOf(ArchiveKind.GZIP, ArchiveKind.BZIP2, ArchiveKind.XZ) && !isTarVariant(path)
 
     /**
-     * Copy the archive to cache first. ZIP/APK then use random-access ZipFile (MT-style
-     * instant listing) instead of a fragile root FIFO stream; other formats use the same
-     * local copy through Commons Compress.
+     * Copy the archive to cache first. ZIP/APK and 7z then use random-access files
+     * instead of a fragile root FIFO stream; other formats use the same local copy
+     * through Commons Compress.
      */
     fun listArchive(path: String, cacheDir: File, limit: Int = 2000): List<ArchiveItem> {
+        if (archiveKind(path) == ArchiveKind.RAR) error("当前构建不支持 RAR 格式")
         if (isSingleCompressed(path)) return listOf(ArchiveItem(singleEntryName(path), -1L, false))
         val local = copyToCache(path, cacheDir, "arc", 512L * 1024 * 1024)
-        val items = try {
-            if (archiveKind(path) == ArchiveKind.ZIP) {
-                ZipFile(local).use { zip ->
-                    zip.entries().asSequence().take(limit)
-                        .map { ArchiveItem(it.name, it.size, it.isDirectory) }
-                        .toList()
-                }
-            } else {
-                archiveStream(path, local).use { stream ->
-                    val result = mutableListOf<ArchiveItem>()
-                    var entry: ArchiveEntry? = stream.nextEntry
-                    while (entry != null && result.size < limit) {
-                        result += ArchiveItem(entry.name, entry.size, entry.isDirectory)
-                        entry = stream.nextEntry
-                    }
-                    result
-                }
-            }
+        return try {
+            listArchiveLocal(local, path, limit)
         } finally {
             runCatching { local.delete() }
         }
-        return items
     }
+
+    internal fun listArchiveLocal(local: File, pathHint: String, limit: Int = 2000): List<ArchiveItem> =
+        when (archiveKind(pathHint)) {
+            ArchiveKind.ZIP -> ZipFile(local).use { zip ->
+                zip.entries().asSequence().take(limit)
+                    .map { ArchiveItem(it.name, it.size, it.isDirectory) }
+                    .toList()
+            }
+            ArchiveKind.SEVENZ -> SevenZFile.builder().setFile(local).get().use { sevenZ ->
+                val result = mutableListOf<ArchiveItem>()
+                var entry = sevenZ.nextEntry
+                while (entry != null && result.size < limit) {
+                    result += ArchiveItem(entry.name, entry.size, entry.isDirectory)
+                    entry = sevenZ.nextEntry
+                }
+                result
+            }
+            else -> archiveStream(pathHint, local).use { stream ->
+                val result = mutableListOf<ArchiveItem>()
+                var entry: ArchiveEntry? = stream.nextEntry
+                while (entry != null && result.size < limit) {
+                    result += ArchiveItem(entry.name, entry.size, entry.isDirectory)
+                    entry = stream.nextEntry
+                }
+                result
+            }
+        }
 
     private fun safeFileName(name: String): String = name.replace('\\', '/')
         .substringAfterLast('/')
@@ -134,6 +156,7 @@ object FileViewerRepository {
      * to the ordinary text/image viewers, so archive preview reuses the native viewers.
      */
     fun extractEntry(path: String, entryName: String, cacheDir: File, maxBytes: Int = 32 * 1024 * 1024): File {
+        if (archiveKind(path) == ArchiveKind.RAR) error("当前构建不支持 RAR 格式")
         val target = File(cacheDir, "fm-archive/${UUID.randomUUID()}/${safeFileName(entryName)}")
         target.parentFile?.mkdirs()
         if (isSingleCompressed(path)) {
@@ -143,22 +166,42 @@ object FileViewerRepository {
             return target
         }
         val local = copyToCache(path, cacheDir, "arc", 512L * 1024 * 1024)
-        if (archiveKind(path) == ArchiveKind.ZIP) {
-            try {
-                ZipFile(local).use { zip ->
-                    val entry = zip.getEntry(entryName) ?: error("归档中找不到条目：$entryName")
-                    if (entry.isDirectory) error("条目是目录：$entryName")
-                    zip.getInputStream(entry).use { input ->
-                        target.outputStream().use { output -> copyBounded(input, output, maxBytes) }
-                    }
-                }
-            } finally {
-                runCatching { local.delete() }
-            }
-            return target
+        return try {
+            extractEntryLocal(local, path, entryName, target, maxBytes)
+        } finally {
+            runCatching { local.delete() }
         }
-        try {
-            archiveStream(path, local).use { stream ->
+    }
+
+    internal fun extractEntryLocal(
+        local: File,
+        pathHint: String,
+        entryName: String,
+        target: File,
+        maxBytes: Int = 32 * 1024 * 1024,
+    ): File {
+        when (archiveKind(pathHint)) {
+            ArchiveKind.ZIP -> ZipFile(local).use { zip ->
+                val entry = zip.getEntry(entryName) ?: error("归档中找不到条目：$entryName")
+                if (entry.isDirectory) error("条目是目录：$entryName")
+                zip.getInputStream(entry).use { input ->
+                    target.outputStream().use { output -> copyBounded(input, output, maxBytes) }
+                }
+                return target
+            }
+            ArchiveKind.SEVENZ -> SevenZFile.builder().setFile(local).get().use { sevenZ ->
+                var entry = sevenZ.nextEntry
+                while (entry != null) {
+                    if (entry.name == entryName && !entry.isDirectory) {
+                        sevenZ.getInputStream(entry).use { input ->
+                            target.outputStream().use { output -> copyBounded(input, output, maxBytes) }
+                        }
+                        return target
+                    }
+                    entry = sevenZ.nextEntry
+                }
+            }
+            else -> archiveStream(pathHint, local).use { stream ->
                 var entry: ArchiveEntry? = stream.nextEntry
                 while (entry != null) {
                     if (entry.name == entryName && !entry.isDirectory) {
@@ -168,8 +211,6 @@ object FileViewerRepository {
                     entry = stream.nextEntry
                 }
             }
-        } finally {
-            runCatching { local.delete() }
         }
         error("归档中找不到条目：$entryName")
     }

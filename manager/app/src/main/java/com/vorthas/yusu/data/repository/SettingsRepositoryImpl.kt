@@ -7,7 +7,6 @@ import android.util.Log
 import androidx.core.content.edit
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
-import com.topjohnwu.superuser.Shell
 import com.topjohnwu.superuser.ShellUtils
 import com.vorthas.yusu.Natives
 import com.vorthas.yusu.ksuApp
@@ -18,6 +17,7 @@ import com.vorthas.yusu.ui.util.execKsud
 import com.vorthas.yusu.ui.util.getFeaturePersistValue
 import com.vorthas.yusu.ui.util.getFeatureValue
 import com.vorthas.yusu.ui.util.getFeatureStatus
+import com.vorthas.yusu.ui.util.getRootShell
 import java.security.SecureRandom
 
 private const val SETTINGS_PREFS = "settings"
@@ -42,7 +42,7 @@ fun applyUsbDebuggingPreference() {
     val repo = SettingsRepositoryImpl()
     if (!repo.hasUsbDebuggingPreference()) return
     val value = if (repo.isUsbDebuggingEnabled()) 1 else 0
-    runCatching { Shell.cmd("settings put global adb_enabled $value").exec() }
+    runCatching { ShellUtils.fastCmdResult(getRootShell(), "settings put global adb_enabled $value") }
 }
 
 class SettingsRepositoryImpl : SettingsRepository {
@@ -166,7 +166,7 @@ class SettingsRepositoryImpl : SettingsRepository {
     override fun setUsbDebuggingEnabled(enabled: Boolean): Boolean {
         val value = if (enabled) 1 else 0
         val ok = runCatching {
-            Shell.cmd("settings put global adb_enabled $value").exec().isSuccess
+            ShellUtils.fastCmdResult(getRootShell(), "settings put global adb_enabled $value")
         }.getOrDefault(false)
         if (ok) prefs.edit { putBoolean("usb_debugging_enabled", enabled) }
         return ok
@@ -277,7 +277,7 @@ class SettingsRepositoryImpl : SettingsRepository {
 
     override fun setAdbRootEnabled(enabled: Boolean): Boolean =
         if (execKsud("feature set adb_root ${if (enabled) 1 else 0}", true)) {
-            ShellUtils.fastCmd("setprop ctl.restart adbd")
+            ShellUtils.fastCmd(getRootShell(), "setprop ctl.restart adbd")
             true
         } else {
             false
