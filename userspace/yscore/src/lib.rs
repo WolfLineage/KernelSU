@@ -12,6 +12,7 @@
 )]
 
 mod natives;
+mod payload_jni;
 mod pty;
 
 use std::ffi::c_void;
