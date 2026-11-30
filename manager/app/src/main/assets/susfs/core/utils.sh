@@ -120,6 +120,10 @@ load_susfs_lkm() {
 
     rel="$(kernel_release)"
     lkm_name="$(get_susfs_guard_lkm)" || return 1
+    # get_susfs_guard_lkm runs in a subshell, so its SUSFS_KMI export is lost here.
+    # Recover the KMI from the filename to keep the diagnostic line accurate.
+    SUSFS_KMI="${lkm_name#susfs_guard_lkm-}"
+    SUSFS_KMI="${SUSFS_KMI%.ko}"
     echo "[+] kernel $rel -> ${SUSFS_KMI:-unknown} ($lkm_name)"
 
     # Custom user-supplied module wins. The upstream module layout is accepted too.

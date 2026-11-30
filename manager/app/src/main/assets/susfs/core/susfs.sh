@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/system/bin/sh
 # Native SuSFS CLI for YuSU Manager. Ported from ReSuSFS (GPLv3).
 PATH=/data/adb/ksu/bin:/system/bin:/system/xbin:$PATH
 NATIVE_DIR="/data/adb/ksu/susfs"

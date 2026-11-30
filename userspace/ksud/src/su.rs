@@ -23,6 +23,11 @@ use rustix::{
 pub fn grant_root(global_mnt: bool, args: &[String]) -> Result<()> {
     crate::ksucalls::grant_root()?;
 
+    // Escape the app cgroup/memcg so interactive root shells (PTY, `debug su -- -c`)
+    // keep running when the manager is backgrounded, matching the `/system/bin/su`
+    // entry point used before 3.5.1. Writes are best-effort, as in root_shell().
+    utils::switch_cgroups();
+
     let mut command = Command::new("sh");
     command.args(args);
     // add /data/adb/ksu/bin to PATH

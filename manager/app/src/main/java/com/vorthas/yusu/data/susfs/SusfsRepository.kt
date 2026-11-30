@@ -22,7 +22,7 @@ private const val BOOT_LINK = "/data/adb/boot-completed.d"
 private const val SERVICE_LINK = "/data/adb/service.d"
 private const val KMI_OVERRIDE_FILE = "$NATIVE_DIR/kmi_override"
 private const val CUSTOM_LKM_DIR = "$NATIVE_DIR/lkm/custom"
-private const val ENGINE_MARKER = "native-10"
+private const val ENGINE_MARKER = "native-11"
 
 /** Status of the manager-owned SuSFS LKM integration. */
 data class SusfsStatus(
@@ -253,11 +253,11 @@ object SusfsRepository {
             """
             #!/system/bin/sh
             # Installed by YuSU Manager. Native SuSFS LKM integration.
-            [ -x "$NATIVE_DIR/core/susfs.sh" ] || exit 0
-            "$CLI" --load-lkm >>$NATIVE_DIR/last-load.log 2>&1
-            "$CLI" --stage-early >>$NATIVE_DIR/last-load.log 2>&1
-            "$CLI" --run-postfs-scripts >>$NATIVE_DIR/last-load.log 2>&1
-            "$CLI" --status-report >>$NATIVE_DIR/last-load.log 2>&1
+            [ -r "$NATIVE_DIR/core/susfs.sh" ] || exit 0
+            /system/bin/sh "$CLI" --load-lkm >>$NATIVE_DIR/last-load.log 2>&1
+            /system/bin/sh "$CLI" --stage-early >>$NATIVE_DIR/last-load.log 2>&1
+            /system/bin/sh "$CLI" --run-postfs-scripts >>$NATIVE_DIR/last-load.log 2>&1
+            /system/bin/sh "$CLI" --status-report >>$NATIVE_DIR/last-load.log 2>&1
             exit 0
             """.trimIndent() + "\n"
         )
@@ -265,9 +265,9 @@ object SusfsRepository {
             """
             #!/system/bin/sh
             # Installed by YuSU Manager. Native SuSFS LKM integration.
-            [ -x "$NATIVE_DIR/core/susfs.sh" ] || exit 0
-            "$CLI" --stage-late >/dev/null 2>&1
-            "$CLI" --run-bootcompleted-scripts >/dev/null 2>&1
+            [ -r "$NATIVE_DIR/core/susfs.sh" ] || exit 0
+            /system/bin/sh "$CLI" --stage-late >/dev/null 2>&1
+            /system/bin/sh "$CLI" --run-bootcompleted-scripts >/dev/null 2>&1
             exit 0
             """.trimIndent() + "\n"
         )
