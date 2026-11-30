@@ -202,6 +202,25 @@ def find_ksud_binaries_by_arch(ksud_build_type: str, arch_filters: List[str]) ->
     return result
 
 
+def find_yscore_binaries_by_arch(build_type: str, arch_filters: List[str]) -> Dict[str, Path]:
+    result: Dict[str, Path] = {}
+    target_root = workspace_root() / "target"
+    for arch in arch_filters:
+        triple = ARCH_TO_TRIPLE.get(arch)
+        if not triple:
+            print(f"[WARN] Unknown arch '{arch}', cannot map to target triple.", file=sys.stderr)
+            continue
+        candidate = target_root / triple / build_type / "libyscore.so"
+        if candidate.exists():
+            result[arch] = candidate
+        else:
+            print(
+                f"[WARN] libyscore.so not found for {arch}: {candidate}",
+                file=sys.stderr,
+            )
+    return result
+
+
 def collect_existing_arches(apk_path: Path) -> List[str]:
     arches = []
     seen = set()
@@ -216,18 +235,27 @@ def collect_existing_arches(apk_path: Path) -> List[str]:
     return arches
 
 
-def collect_existing_ksud_arches(apk_path: Path) -> List[str]:
+def collect_existing_lib_arches(apk_path: Path, lib_name: str) -> List[str]:
     arches = []
     seen = set()
+    suffix = f"/{lib_name}"
     with ZipFile(apk_path, "r") as zin:
         for name in zin.namelist():
-            if not (name.startswith("lib/") and name.endswith("/libysd.so")):
+            if not (name.startswith("lib/") and name.endswith(suffix)):
                 continue
             parts = name.split("/")
             if len(parts) >= 3 and parts[1] and parts[1] not in seen:
                 seen.add(parts[1])
                 arches.append(parts[1])
     return arches
+
+
+def collect_existing_ksud_arches(apk_path: Path) -> List[str]:
+    return collect_existing_lib_arches(apk_path, "libysd.so")
+
+
+def collect_existing_yscore_arches(apk_path: Path) -> List[str]:
+    return collect_existing_lib_arches(apk_path, "libyscore.so")
 
 
 def strip_binary(src: Path, strip_tool: Path, tmp_dir: Path) -> bytes:
@@ -242,8 +270,10 @@ def repack_apk(
     out_unsigned_path: Path,
     arch_filters: List[str],
     ksud_by_arch: Dict[str, Path],
+    yscore_by_arch: Optional[Dict[str, Path]] = None,
     strip_tool: Optional[Path] = None,
 ) -> None:
+    yscore_map = yscore_by_arch or {}
     with tempfile.TemporaryDirectory() as tmp_dir:
         ksud_bytes_by_arch: Dict[str, bytes] = {}
         for arch, ksud_path in ksud_by_arch.items():
@@ -251,6 +281,13 @@ def repack_apk(
                 ksud_bytes_by_arch[arch] = strip_binary(ksud_path, strip_tool, Path(tmp_dir))
             else:
                 ksud_bytes_by_arch[arch] = ksud_path.read_bytes()
+
+        yscore_bytes_by_arch: Dict[str, bytes] = {}
+        for arch, yscore_path in yscore_map.items():
+            if strip_tool is not None:
+                yscore_bytes_by_arch[arch] = strip_binary(yscore_path, strip_tool, Path(tmp_dir))
+            else:
+                yscore_bytes_by_arch[arch] = yscore_path.read_bytes()
 
         with ZipFile(apk_path, "r") as zin, ZipFile(out_unsigned_path, "w") as zout:
             for info in zin.infolist():
@@ -267,6 +304,12 @@ def repack_apk(
                     if len(parts) >= 3 and parts[1] in ksud_bytes_by_arch:
                         continue
 
+                # Drop original libyscore.so only for arches that have a replacement binary.
+                if name.startswith("lib/") and name.endswith("/libyscore.so"):
+                    parts = name.split("/")
+                    if len(parts) >= 3 and parts[1] in yscore_bytes_by_arch:
+                        continue
+
                 data = zin.read(name)
                 new_info = ZipInfo(filename=name, date_time=info.date_time)
                 new_info.compress_type = info.compress_type
@@ -281,22 +324,32 @@ def repack_apk(
 
             for arch in arch_filters:
                 ksud_bytes = ksud_bytes_by_arch.get(arch)
-                if ksud_bytes is None:
-                    continue
-                lib_path = f"lib/{arch}/libysd.so"
-                entry = ZipInfo(filename=lib_path)
-                entry.compress_type = ZIP_DEFLATED
-                zout.writestr(entry, ksud_bytes)
+                if ksud_bytes is not None:
+                    lib_path = f"lib/{arch}/libysd.so"
+                    entry = ZipInfo(filename=lib_path)
+                    entry.compress_type = ZIP_DEFLATED
+                    zout.writestr(entry, ksud_bytes)
+
+                yscore_bytes = yscore_bytes_by_arch.get(arch)
+                if yscore_bytes is not None:
+                    lib_path = f"lib/{arch}/libyscore.so"
+                    entry = ZipInfo(filename=lib_path)
+                    entry.compress_type = ZIP_DEFLATED
+                    zout.writestr(entry, yscore_bytes)
 
 
 def assert_required_libs(apk_path: Path, arch_filters: List[str]) -> None:
     with ZipFile(apk_path, "r") as zf:
         names = set(zf.namelist())
-    missing = [arch for arch in arch_filters if f"lib/{arch}/libysd.so" not in names]
-    if missing:
-        raise RuntimeError(
-            "Missing libysd.so in APK for architecture(s): " + ", ".join(missing)
-        )
+    missing_ksud = [arch for arch in arch_filters if f"lib/{arch}/libysd.so" not in names]
+    missing_yscore = [arch for arch in arch_filters if f"lib/{arch}/libyscore.so" not in names]
+    errors: List[str] = []
+    if missing_ksud:
+        errors.append("Missing libysd.so in APK for architecture(s): " + ", ".join(missing_ksud))
+    if missing_yscore:
+        errors.append("Missing libyscore.so in APK for architecture(s): " + ", ".join(missing_yscore))
+    if errors:
+        raise RuntimeError("; ".join(errors))
 
 
 def validate_signing_config(signing: Dict[str, str]) -> None:
@@ -347,6 +400,23 @@ def do_repack(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
 
+    yscore_by_arch = find_yscore_binaries_by_arch(cfg["ksud_build_type"], arch_filters)
+    missing_yscore_arches = [arch for arch in arch_filters if arch not in yscore_by_arch]
+    if missing_yscore_arches:
+        existing_yscore_arches = set(collect_existing_yscore_arches(apk))
+        missing_in_apk = [arch for arch in missing_yscore_arches if arch not in existing_yscore_arches]
+        if missing_in_apk:
+            raise RuntimeError(
+                "libyscore.so not found and APK has no existing libyscore.so for architecture(s): "
+                + ", ".join(missing_in_apk)
+            )
+        print(
+            "[WARN] libyscore.so not found for architecture(s): "
+            + ", ".join(missing_yscore_arches)
+            + ". Using existing libyscore.so from input APK.",
+            file=sys.stderr,
+        )
+
     out_dir = Path(args.out_dir).resolve() if args.out_dir else ws_root / "dist"
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -371,7 +441,7 @@ def do_repack(args: argparse.Namespace) -> int:
             print(f"[INFO] Strip tool: {strip_tool}")
 
     try:
-        repack_apk(apk, unsigned_path, arch_filters, ksud_by_arch, strip_tool)
+        repack_apk(apk, unsigned_path, arch_filters, ksud_by_arch, yscore_by_arch, strip_tool)
         assert_required_libs(unsigned_path, arch_filters)
 
         zipalign = find_android_tool("zipalign")
@@ -427,6 +497,11 @@ def do_repack(args: argparse.Namespace) -> int:
     else:
         ksud_desc = "NOT FOUND"
     print(f"ksud      : {ksud_desc}")
+    if yscore_by_arch:
+        yscore_desc = ", ".join(f"{arch}={path}" for arch, path in yscore_by_arch.items())
+    else:
+        yscore_desc = "NOT FOUND"
+    print(f"yscore    : {yscore_desc}")
     print(f"Strip     : {'yes (' + str(strip_tool) + ')' if strip_tool else ('requested but unavailable' if do_strip else 'no')}")
     print(f"Arch      : {', '.join(arch_filters)}")
     print(f"Output    : {signed_path}")
@@ -435,14 +510,14 @@ def do_repack(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Repack manager APK with ksud injection, zipalign(16KB), and resign."
+        description="Repack manager APK with ksud and yscore injection, zipalign(16KB), and resign."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     repack = subparsers.add_parser("repack", help="Repack and resign APK")
     repack.add_argument("-c", "--config", help="Path to jsonc config file")
     repack.add_argument("-b", "--app-build-type", help="APK build type override, e.g. debug/release")
-    repack.add_argument("-t", "--ksud-build-type", help="ksud build type override, e.g. debug/release")
+    repack.add_argument("-t", "--ksud-build-type", help="Rust native build type override (ksud/yscore), e.g. debug/release")
     repack.add_argument(
         "-a",
         "--arch",
@@ -460,7 +535,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="strip",
         action="store_true",
         default=None,
-        help="Strip libysd.so before packing (uses NDK llvm-strip)",
+        help="Strip libysd.so and libyscore.so before packing (uses NDK llvm-strip)",
     )
     strip_group.add_argument(
         "--no-strip",

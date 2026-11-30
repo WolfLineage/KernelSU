@@ -54,17 +54,18 @@ The root `Cargo.toml` workspace contains `userspace/ksud` and `userspace/ksuinit
 ### Android Manager App (`manager/`)
 
 ```bash
-# Build ksud first (workspace outputs live under root target/)
-# Stage libysd.so into jniLibs before local Gradle builds:
+# Build ksud and yscore first (workspace outputs live under root target/)
+# Stage libysd.so and libyscore.so into jniLibs before local Gradle builds:
 mkdir -p manager/app/src/main/jniLibs/arm64-v8a
 cp target/aarch64-linux-android/release/ksud manager/app/src/main/jniLibs/arm64-v8a/libysd.so
+cp target/aarch64-linux-android/release/libyscore.so manager/app/src/main/jniLibs/arm64-v8a/libyscore.so
 
 # Then build Manager
 cd manager
 ./gradlew clean assembleRelease
 ```
 
-CI and multi-arch release packaging inject `target/<triple>/release/ksud` as `libysd.so` and re-sign the APK using `repack_apk.py` (see `repack-config.example.json` and `.github/workflows/build-manager.yml`).
+CI and multi-arch release packaging inject `target/<triple>/release/ksud` as `libysd.so` and `target/<triple>/release/libyscore.so` as `libyscore.so` and re-sign the APK using `repack_apk.py` (see `repack-config.example.json` and `.github/workflows/build-manager.yml`).
 
 ### Website (`website/`)
 
