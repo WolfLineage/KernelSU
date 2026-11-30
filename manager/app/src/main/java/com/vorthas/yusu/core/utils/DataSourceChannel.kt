@@ -1,8 +1,8 @@
 package com.vorthas.yusu.core.utils
 
+import com.vorthas.yusu.core.tasks.RangeSource
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.apache.commons.io.input.BoundedInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
@@ -18,7 +18,7 @@ class DataSourceChannel private constructor(
     private val fileChannel: FileChannel?,
     private val startOffset: Long,
     private val totalSize: Long,
-) : SeekableByteChannel {
+) : SeekableByteChannel, RangeSource {
 
     constructor(client: OkHttpClient, url: String) : this(client, url, null, 0, fetchTotalSize(client, url))
 
@@ -92,9 +92,11 @@ class DataSourceChannel private constructor(
         return DataSourceChannel(client, url, fileChannel, startOffset + offset, sliceSize)
     }
 
+    override fun readRange(offset: Long, length: Int): ByteArray? = readFully(offset, length.toLong())
+
     /** Reads up to [length] bytes at [position] into a fresh array. */
     fun readFully(position: Long, length: Long): ByteArray? {
-        if (length > Int.MAX_VALUE) return null
+        if (length < 0 || length > Int.MAX_VALUE) return null
         val buffer = ByteBuffer.allocate(length.toInt())
         val bytesRead = read(buffer, position)
         if (bytesRead <= 0) return null
@@ -111,11 +113,7 @@ class DataSourceChannel private constructor(
 
         if (fileChannel != null) {
             fileChannel.position(startPosition)
-            return BoundedInputStream.builder()
-                .setInputStream(Channels.newInputStream(fileChannel))
-                .setMaxCount(readLength)
-                .setPropagateClose(false)
-                .get()
+            return BoundedInputStream(Channels.newInputStream(fileChannel), readLength)
         }
 
         val request = Request.Builder()
@@ -232,5 +230,27 @@ class DataSourceChannel private constructor(
                     ?: throw IOException("Invalid Content-Range: $contentRange")
             }
         }
+    }
+
+    private class BoundedInputStream(
+        private val input: InputStream,
+        private var remaining: Long,
+    ) : InputStream() {
+        override fun read(): Int {
+            if (remaining <= 0L) return -1
+            val byte = input.read()
+            if (byte >= 0) remaining--
+            return byte
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (remaining <= 0L) return -1
+            val toRead = minOf(len.toLong(), remaining).toInt()
+            val count = input.read(b, off, toRead)
+            if (count > 0) remaining -= count
+            return count
+        }
+
+        override fun close() = Unit
     }
 }
