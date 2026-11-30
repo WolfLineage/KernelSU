@@ -10,7 +10,11 @@
     clippy::must_use_candidate
 )]
 
+#[cfg(feature = "payload")]
+pub mod boot_kmi;
 pub mod driver;
+#[cfg(feature = "payload")]
+pub mod payload;
 pub mod profile;
 pub mod supercall;
 pub mod uapi;
