@@ -3,11 +3,13 @@ members = [
     "userspace/ksu-core",
     "userspace/ksud",
     "userspace/ksuinit",
+    "userspace/yscore",
 ]
 default-members = [
     "userspace/ksu-core",
     "userspace/ksud",
     "userspace/ksuinit",
+    "userspace/yscore",
 ]
 resolver = "3"
 
@@ -28,4 +30,7 @@ opt-level = "z"
 panic = "abort"
 
 [profile.release.package.ksud]
+codegen-units = 1
+
+[profile.release.package.yscore]
 codegen-units = 1
