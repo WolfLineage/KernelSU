@@ -6,6 +6,14 @@ edition.workspace = true
 [features]
 default = []
 ksud-calls = []
+archive = [
+    "dep:bzip2",
+    "dep:flate2",
+    "dep:lzma-rust2",
+    "dep:sevenz-rust2",
+    "dep:tar",
+    "dep:zip",
+]
 payload = [
     "dep:bzip2",
     "dep:flate2",
@@ -29,7 +37,9 @@ lz4 = { version = "1", optional = true }
 lzma-rust2 = { version = "0.16", features = ["xz"], optional = true }
 prost = { version = "0.13", optional = true }
 regex-lite = { version = "0.1", optional = true }
+sevenz-rust2 = { version = "0.20", default-features = false, features = ["compress", "util"], optional = true }
 sha2 = { version = "0.11", optional = true }
+tar = { version = "0.4", optional = true }
 zip = { version = "8", default-features = false, features = ["deflate", "lzma", "xz"], optional = true }
 zstd = { version = "0.13", optional = true }
 

@@ -10,6 +10,8 @@
     clippy::must_use_candidate
 )]
 
+#[cfg(feature = "archive")]
+pub mod archive;
 #[cfg(feature = "payload")]
 pub mod boot_kmi;
 pub mod driver;
