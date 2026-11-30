@@ -111,7 +111,7 @@ get_susfs_guard_lkm() {
 load_susfs_lkm() {
     # Android mksh supports local; ShellCheck assumes strict POSIX sh here.
     # shellcheck disable=SC3043
-    local lkm_name lkm_file insmod_bin loaded base rel
+    local lkm_name lkm_file insmod_bin base rel
 
     if check_susfs_support; then
         echo "[+] Kernel has built-in SuSFS support, skipping LKM load"
@@ -142,25 +142,12 @@ load_susfs_lkm() {
     fi
 
     busybox rmmod susfs_guard_lkm 2>/dev/null
-    loaded=0
-    if command -v ksud >/dev/null 2>&1; then
-        if ksud insmod "$lkm_file"; then
-            echo "[+] SuSFS LKM loaded via ksud"
-            loaded=1
-        else
-            echo "[-] ksud insmod failed"
-        fi
+    if [ -x "$insmod_bin" ] && "$insmod_bin" "$lkm_file"; then
+        echo "[+] SuSFS LKM loaded via susfs_insmod"
+        return 0
     fi
-    if [ "$loaded" -eq 0 ] && [ -x "$insmod_bin" ]; then
-        if "$insmod_bin" "$lkm_file"; then
-            echo "[+] SuSFS LKM loaded via susfs_insmod"
-            loaded=1
-        else
-            echo "[-] susfs_insmod failed"
-        fi
-    fi
-    [ "$loaded" -eq 1 ] || return 1
-    return 0
+    echo "[-] susfs_insmod failed"
+    return 1
 }
 
 # EOF

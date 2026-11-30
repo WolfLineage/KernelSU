@@ -1,5 +1,6 @@
 package com.vorthas.yusu.data.susfs
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,6 +14,20 @@ class SusfsRepositoryTest {
         assertFalse(SusfsRepository.isLegacyEngineMarker("35000:native-10:android15-6.6"))
         assertFalse(SusfsRepository.isLegacyEngineMarker("35000:native-11:android15-6.6"))
         assertFalse(SusfsRepository.isLegacyEngineMarker(""))
+    }
+
+    @Test
+    fun mergeActiveLinesPreservesCommentsAndClearsEmptyFiles() {
+        assertEquals("", SusfsRepository.mergeActiveLines("", ""))
+        assertEquals("", SusfsRepository.mergeActiveLines("\n  \n", "  "))
+        assertEquals(
+            "# header\n\n/system/etc/hosts\n",
+            SusfsRepository.mergeActiveLines("# header\n\n/old\n", "/system/etc/hosts"),
+        )
+        assertEquals(
+            "# header\n",
+            SusfsRepository.mergeActiveLines("# header\n/old\n", ""),
+        )
     }
 
     @Test
