@@ -6,10 +6,10 @@
 
 A kernel-based Android root solution forked from KernelSU, enhanced with a shared Rust core, timing-hardened SELinux stealth, built-in SuSFS/ReSuSFS configuration, dual-pane Root File Manager & Terminal, and a full `.fpt` Theme Store engine.
 
-[![Latest release](https://img.shields.io/github/v/release/WolfLineage/KernelSU?label=Release&logo=github)](https://github.com/WolfLineage/KernelSU/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/WolfLineage/YuSU?label=Release&logo=github)](https://github.com/WolfLineage/YuSU/releases/latest)
 [![Telegram](https://img.shields.io/badge/Follow-Telegram-blue.svg?logo=telegram)](https://t.me/Yeaa886)
 [![License: GPL v2](https://img.shields.io/badge/Kernel-GPL%20v2-orange.svg?logo=gnu)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
-[![GitHub License](https://img.shields.io/github/license/WolfLineage/KernelSU?logo=gnu)](/LICENSE)
+[![GitHub License](https://img.shields.io/github/license/WolfLineage/YuSU?logo=gnu)](/LICENSE)
 
 ## Features
 
@@ -27,14 +27,14 @@ YuSU supports Android GKI 2.0 devices (`android12-5.10` through `android17-6.18`
 
 ## Usage & Documentation
 
-- [Releases & Downloads](https://github.com/WolfLineage/KernelSU/releases/latest)
+- [Releases & Downloads](https://github.com/WolfLineage/YuSU/releases/latest)
 - [Documentation (`website/docs`)](/website/docs/)
-- [Source Repository](https://github.com/WolfLineage/KernelSU)
+- [Source Repository](https://github.com/WolfLineage/YuSU)
 
 ## Discussion
 
 - Telegram: [@Yeaa886](https://t.me/Yeaa886)
-- GitHub: [WolfLineage/KernelSU](https://github.com/WolfLineage/KernelSU)
+- GitHub: [WolfLineage/YuSU](https://github.com/WolfLineage/YuSU)
 
 ## Security
 

@@ -6,10 +6,10 @@
 
 基于 KernelSU 演进的 Android 内核级 Root 方案，集成共享 Rust 核心、抗时序侧信道 SELinux 隐匿、内置 SuSFS / ReSuSFS 配置、双窗格 Root 文件管理与终端，以及完整的 `.fpt` 主题商店与壁纸引擎。
 
-[![Latest release](https://img.shields.io/github/v/release/WolfLineage/KernelSU?label=Release&logo=github)](https://github.com/WolfLineage/KernelSU/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/WolfLineage/YuSU?label=Release&logo=github)](https://github.com/WolfLineage/YuSU/releases/latest)
 [![Telegram](https://img.shields.io/badge/Follow-Telegram-blue.svg?logo=telegram)](https://t.me/Yeaa886)
 [![License: GPL v2](https://img.shields.io/badge/Kernel-GPL%20v2-orange.svg?logo=gnu)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
-[![GitHub License](https://img.shields.io/github/license/WolfLineage/KernelSU?logo=gnu)](/LICENSE)
+[![GitHub License](https://img.shields.io/github/license/WolfLineage/YuSU?logo=gnu)](/LICENSE)
 
 ## 特性
 
@@ -27,14 +27,14 @@ YuSU 支持 Android GKI 2.0 设备（`android12-5.10` ~ `android17-6.18`，LKM �
 
 ## 下载与文档
 
-- [最新版本下载（Releases）](https://github.com/WolfLineage/KernelSU/releases/latest)
+- [最新版本下载（Releases）](https://github.com/WolfLineage/YuSU/releases/latest)
 - [使用与构建文档（`website/docs`）](/website/docs/)
-- [源码仓库](https://github.com/WolfLineage/KernelSU)
+- [源码仓库](https://github.com/WolfLineage/YuSU)
 
 ## 讨论交流
 
 - Telegram 频道：[@Yeaa886](https://t.me/Yeaa886)
-- GitHub：[WolfLineage/KernelSU](https://github.com/WolfLineage/KernelSU)
+- GitHub：[WolfLineage/YuSU](https://github.com/WolfLineage/YuSU)
 
 ## 安全性
 
