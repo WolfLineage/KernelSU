@@ -14,10 +14,11 @@ import com.vorthas.yusu.ui.navigation3.LocalNavigator
 fun AboutScreen() {
     val navigator = LocalNavigator.current
     val uriHandler = LocalUriHandler.current
+    val telegramUrl = stringResource(R.string.home_telegram_channel_url)
     val htmlString = stringResource(
         id = R.string.about_source_code,
-        "<b><a href=\"https://github.com/tiann/KernelSU\">GitHub</a></b>",
-        "<b><a href=\"https://t.me/KernelSU\">Telegram</a></b>"
+        "<b><a href=\"https://github.com/WolfLineage/KernelSU\">GitHub</a></b>",
+        "<b><a href=\"$telegramUrl\">Telegram</a></b>"
     )
     val state = AboutUiState(
         title = stringResource(R.string.about),

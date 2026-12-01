@@ -57,12 +57,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.onEach
 import com.vorthas.yusu.R
+import com.vorthas.yusu.ui.component.material.ChromeEdge
+import com.vorthas.yusu.ui.component.material.WallpaperChromeZone
 import com.vorthas.yusu.ui.component.miuix.effect.BgEffectBackground
 import com.vorthas.yusu.ui.component.miuix.effect.ColorBlendToken
 import com.vorthas.yusu.ui.theme.LocalEnableBlur
 import com.vorthas.yusu.ui.theme.isInDarkTheme
 import com.vorthas.yusu.ui.util.BlurredBar
 import com.vorthas.yusu.ui.util.rememberBlurBackdrop
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -109,40 +112,47 @@ fun AboutScreenMiuix(
     }
 
     val enableBlur = LocalEnableBlur.current
+    val wpTokens = LocalFolkWallpaperTokens.current
     val barBlurBackdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = barBlurBackdrop != null && scrollProgress == 1f
-    val barColor = if (blurActive) {
+    val barColor = if (blurActive || wpTokens != null) {
         Color.Transparent
     } else {
         if (scrollProgress == 1f) colorScheme.surface else Color.Transparent
     }
 
     Scaffold(
+        containerColor = if (wpTokens != null) Color.Transparent else colorScheme.surface,
         topBar = {
-            BlurredBar(backdrop = barBlurBackdrop, blurActive = blurActive) {
-                SmallTopAppBar(
-                    title = state.title,
-                    scrollBehavior = topAppBarScrollBehavior,
-                    color = barColor,
-                    titleColor = colorScheme.onSurface.copy(
-                        alpha = ((scrollProgress - 0.35f) / 0.65f).coerceIn(0f, 1f),
-                    ),
-                    navigationIcon = {
-                        IconButton(
-                            onClick = actions.onBack
-                        ) {
-                            val layoutDirection = LocalLayoutDirection.current
-                            Icon(
-                                modifier = Modifier.graphicsLayer {
-                                    if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
-                                },
-                                imageVector = MiuixIcons.Back,
-                                contentDescription = null,
-                                tint = colorScheme.onBackground
-                            )
-                        }
-                    },
-                )
+            WallpaperChromeZone(
+                edge = ChromeEdge.Top,
+                progress = { scrollProgress },
+            ) {
+                BlurredBar(backdrop = barBlurBackdrop, blurActive = blurActive) {
+                    SmallTopAppBar(
+                        title = state.title,
+                        scrollBehavior = topAppBarScrollBehavior,
+                        color = barColor,
+                        titleColor = colorScheme.onSurface.copy(
+                            alpha = ((scrollProgress - 0.35f) / 0.65f).coerceIn(0f, 1f),
+                        ),
+                        navigationIcon = {
+                            IconButton(
+                                onClick = actions.onBack
+                            ) {
+                                val layoutDirection = LocalLayoutDirection.current
+                                Icon(
+                                    modifier = Modifier.graphicsLayer {
+                                        if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
+                                    },
+                                    imageVector = MiuixIcons.Back,
+                                    contentDescription = null,
+                                    tint = colorScheme.onBackground
+                                )
+                            }
+                        },
+                    )
+                }
             }
         },
         popupHost = { },
@@ -178,7 +188,8 @@ private fun AboutContent(
     val backdrop = rememberLayerBackdrop()
 
     val isInDark = isInDarkTheme()
-    val enableBlur = LocalEnableBlur.current
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val enableBlur = LocalEnableBlur.current && wpTokens == null
     val effectBackground =
         remember(enableBlur) { isRuntimeShaderSupported() && enableBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM }
 
@@ -261,7 +272,7 @@ private fun AboutContent(
         bgModifier = Modifier.layerBackdrop(backdrop),
         isFullSize = true,
         effectBackground = effectBackground,
-        alpha = { 1f - scrollProgress },
+        alpha = { if (wpTokens != null) 0f else 1f - scrollProgress },
     ) {
         // Logo area
         Column(
@@ -387,7 +398,7 @@ private fun AboutContent(
                     Modifier
                         .fillMaxWidth()
                         .height(
-                            logoHeightDp + 52.dp + logoPadding.calculateTopPadding() - scrollPadding.calculateTopPadding() + 126.dp,
+                            logoHeightDp + 52.dp + logoPadding.calculateTopPadding() - scrollPadding.calculateTopPadding() + 36.dp,
                         )
                         .onSizeChanged { size ->
                             onLogoHeightChanged(size.height)
@@ -402,12 +413,24 @@ private fun AboutContent(
                 )
             }
 
+            item(key = "honeycomb") {
+                HoneycombCreditsCard(
+                    onOpenLink = actions.onOpenLink,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+
             item(key = "about") {
                 Column(
                     modifier = Modifier
-                        .fillParentMaxHeight()
                         .padding(bottom = innerPadding.calculateBottomPadding() + 12.dp),
                 ) {
+                    val cardColor = when {
+                        wpTokens != null -> wpTokens.group.fill
+                        enableBlur -> Color.Transparent
+                        else -> colorScheme.surfaceContainer
+                    }
                     Card(
                         modifier = Modifier
                             .padding(horizontal = 12.dp)
@@ -423,7 +446,7 @@ private fun AboutContent(
                                 } else Modifier
                             ),
                         colors = CardDefaults.defaultColors(
-                            if (enableBlur) Color.Transparent else colorScheme.surfaceContainer,
+                            cardColor,
                             Color.Transparent,
                         ),
                     ) {
