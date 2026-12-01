@@ -787,4 +787,7 @@
     <string name="theme_store_github_proxy">GitHub download accelerator</string>
     <string name="theme_store_github_proxy_hint">Prefix for GitHub theme downloads (leave empty for direct)</string>
     <string name="theme_download_connecting">Connecting to fastest mirror…</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_summary">Choose the display language for YuSU</string>
+    <string name="settings_language_follow_system">Follow system</string>
 </resources>

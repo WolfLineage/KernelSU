@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.DeveloperMode
 import androidx.compose.material.icons.filled.DisplaySettings
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LayersClear
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
@@ -45,11 +46,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vorthas.yusu.R
 import com.vorthas.yusu.ui.UiMode
+import com.vorthas.yusu.wallpaper.ThemeLanguage
 import com.vorthas.yusu.ui.component.KsuIsValid
 import com.vorthas.yusu.ui.component.material.ExpressiveScaffold
 import com.vorthas.yusu.ui.component.material.SegmentedColumn
@@ -141,6 +144,18 @@ fun SettingPagerMaterial(
                             items = UiMode.entries.map { it.name },
                             selectedIndex = if (uiState.uiMode == UiMode.Material.value) 1 else 0,
                             onItemSelected = actions.onSetUiModeIndex
+                        )
+                    }
+                    add {
+                        val langContext = LocalContext.current
+                        val followSystem = stringResource(id = R.string.settings_language_follow_system)
+                        SegmentedDropdownItem(
+                            icon = Icons.Filled.Language,
+                            title = stringResource(id = R.string.settings_language),
+                            summary = stringResource(id = R.string.settings_language_summary),
+                            items = ThemeLanguage.pickerLabels(followSystem),
+                            selectedIndex = ThemeLanguage.selectedPickerIndex(langContext),
+                            onItemSelected = { index -> ThemeLanguage.applyPickerIndex(langContext, index) }
                         )
                     }
                     add {

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LayersClear
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -42,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -57,6 +59,7 @@ import com.vorthas.yusu.ui.theme.LocalEnableBlur
 import com.vorthas.yusu.ui.util.BlurredBar
 import com.vorthas.yusu.ui.util.rememberBlurBackdrop
 import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
+import com.vorthas.yusu.wallpaper.ThemeLanguage
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -193,6 +196,23 @@ fun SettingPagerMiuix(
                             },
                             selectedIndex = if (uiState.uiMode == UiMode.Material.value) 1 else 0,
                             onSelectedIndexChange = actions.onSetUiModeIndex
+                        )
+                        val langContext = LocalContext.current
+                        val followSystem = stringResource(id = R.string.settings_language_follow_system)
+                        OverlayDropdownPreference(
+                            title = stringResource(id = R.string.settings_language),
+                            summary = stringResource(id = R.string.settings_language_summary),
+                            items = ThemeLanguage.pickerLabels(followSystem),
+                            startAction = {
+                                Icon(
+                                    Icons.Rounded.Language,
+                                    modifier = Modifier.padding(end = 6.dp),
+                                    contentDescription = stringResource(id = R.string.settings_language),
+                                    tint = colorScheme.onBackground
+                                )
+                            },
+                            selectedIndex = ThemeLanguage.selectedPickerIndex(langContext),
+                            onSelectedIndexChange = { index -> ThemeLanguage.applyPickerIndex(langContext, index) }
                         )
                         ArrowPreference(
                             title = stringResource(id = R.string.settings_theme),

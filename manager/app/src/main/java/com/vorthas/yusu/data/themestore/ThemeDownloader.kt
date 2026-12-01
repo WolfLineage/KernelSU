@@ -139,9 +139,9 @@ class ThemeDownloader(
                 val expectedSha256 = normalizeSha256(theme.downloadSha256)
                 var themeResult = DownloadFileResult(false, "Download failed")
 
-                // Race non-folk candidates with a 1-byte Range probe to pick the fastest live host
-                // and obtain the resolved CDN URL + exact total size for 4-thread chunking.
-                val raceCandidates = candidates.filterNot(::isFolkUrl).take(3)
+                // Race up to 4 non-folk candidates with a 64 KiB Range probe so the highest-throughput
+                // live mirror wins (avoiding a low-latency but bandwidth-throttled host).
+                val raceCandidates = candidates.filterNot(::isFolkUrl).take(4)
                 val winner = if (raceCandidates.size >= 2) {
                     probeFastestMirror(raceCandidates, task)
                 } else {
@@ -343,7 +343,7 @@ class ThemeDownloader(
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", "YuSU/${BuildConfig.VERSION_CODE}")
-            .header("Range", "bytes=0-0")
+            .header("Range", "bytes=0-${PROBE_RANGE_BYTES - 1}")
             .build()
         val call = probeClient.newCall(request)
         task.registerCall(call)
@@ -351,6 +351,18 @@ class ThemeDownloader(
         return try {
             call.execute().use { response ->
                 if (!response.isSuccessful) return null
+                // Drain the 64 KiB probe body so throughput (not just 1-byte edge latency) picks the winner.
+                val probeBuf = ByteArray(8192)
+                var drained = 0L
+                response.body.byteStream().use { input ->
+                    while (drained < PROBE_RANGE_BYTES) {
+                        if (task.isCancelled || task.isPaused) return null
+                        val n = input.read(probeBuf)
+                        if (n <= 0) break
+                        drained += n
+                    }
+                }
+                if (drained == 0L) return null
                 val resolvedUrl = response.request.url.toString()
                 val supportsRange = response.code == 206
                 val total = if (supportsRange) {
@@ -736,12 +748,18 @@ class ThemeDownloader(
     private class Sha256MismatchException(message: String) : IOException(message)
 
     companion object {
-        const val DEFAULT_GITHUB_PROXY = "https://gh-proxy.com/"
+        const val DEFAULT_GITHUB_PROXY = "https://hk.gh-proxy.com/"
+        internal val BUILTIN_GITHUB_PROXIES = listOf(
+            "https://hk.gh-proxy.com/",
+            "https://gh-proxy.org/",
+            "https://v6.gh-proxy.org/",
+        )
         private const val TAG = "ThemeDownloader"
         private const val THEMES_DIR_NAME = "themes"
         private const val META_FILE_NAME = "theme_meta.json"
         private const val PREVIEW_FILE_NAME = "Theme.webp"
-        private const val PROBE_TIMEOUT_SEC = 7L
+        private const val PROBE_TIMEOUT_SEC = 8L
+        private const val PROBE_RANGE_BYTES = 64L * 1024L
         private const val CONNECT_TIMEOUT_SEC = 15L
         private const val READ_TIMEOUT_SEC = 25L
         private const val BUFFER_SIZE = 32 * 1024
@@ -810,8 +828,17 @@ internal fun buildCandidateDownloadUrls(
     mirrors: List<String>,
     githubProxyPrefix: String = "",
 ): List<String> {
-    val proxy = githubProxyPrefix.trim().takeIf { it.startsWith("https://") || it.startsWith("http://") }
+    val primaryProxy = githubProxyPrefix.trim()
+        .takeIf { it.startsWith("https://") || it.startsWith("http://") }
         ?.trimEnd('/')
+    val proxyPrefixes = if (primaryProxy != null) {
+        LinkedHashSet<String>().apply {
+            add(primaryProxy)
+            ThemeDownloader.BUILTIN_GITHUB_PROXIES.forEach { add(it.trimEnd('/')) }
+        }.toList()
+    } else {
+        emptyList()
+    }
     val fast = LinkedHashSet<String>()
     val fallbackFolk = LinkedHashSet<String>()
     for (raw in listOf(primaryUrl) + mirrors) {
@@ -820,8 +847,10 @@ internal fun buildCandidateDownloadUrls(
         if (isFolkUrl(normalized)) {
             fallbackFolk += normalized
         } else {
-            if (proxy != null && isGithubUrl(normalized)) {
-                fast += "$proxy/$normalized"
+            if (isGithubUrl(normalized)) {
+                for (prefix in proxyPrefixes) {
+                    fast += "$prefix/$normalized"
+                }
             }
             fast += normalized
         }

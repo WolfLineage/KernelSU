@@ -106,15 +106,17 @@ class ThemeDownloadValidationTest {
             direct,
         )
 
-        // With GitHub proxy: proxied GitHub + direct GitHub precede folk.mysqil.com fallback.
+        // With GitHub proxy: user proxy + built-in fast mirrors + direct GitHub precede folk.mysqil.com.
         val proxied = buildCandidateDownloadUrls(
             primaryUrl = "https://github.com/org/repo/releases/download/v1/a.fpt",
             mirrors = listOf("http://folk.mysqil.com/themes/a.fpt"),
-            githubProxyPrefix = "https://gh-proxy.com/",
+            githubProxyPrefix = "https://hk.gh-proxy.com/",
         )
         assertEquals(
             listOf(
-                "https://gh-proxy.com/https://github.com/org/repo/releases/download/v1/a.fpt",
+                "https://hk.gh-proxy.com/https://github.com/org/repo/releases/download/v1/a.fpt",
+                "https://gh-proxy.org/https://github.com/org/repo/releases/download/v1/a.fpt",
+                "https://v6.gh-proxy.org/https://github.com/org/repo/releases/download/v1/a.fpt",
                 "https://github.com/org/repo/releases/download/v1/a.fpt",
                 "https://folk.mysqil.com/themes/a.fpt",
             ),

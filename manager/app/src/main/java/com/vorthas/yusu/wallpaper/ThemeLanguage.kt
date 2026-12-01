@@ -3,6 +3,7 @@
  */
 package com.vorthas.yusu.wallpaper
 
+import android.app.Activity
 import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Configuration
@@ -20,6 +21,37 @@ import android.os.LocaleList
 object ThemeLanguage {
     private const val PREFS = "settings"
     private const val KEY = "fpt_app_language"
+
+    /** Supported in-app language picker options: (BCP-47 tag, static native label; empty tag uses system label). */
+    val pickerTags: List<String> = listOf("", "zh-CN", "zh-TW", "en")
+
+    fun pickerLabels(followSystemLabel: String): List<String> = listOf(
+        followSystemLabel,
+        "简体中文",
+        "繁體中文",
+        "English",
+    )
+
+    fun selectedPickerIndex(context: Context): Int {
+        val current = currentTags(context).trim()
+        if (current.isEmpty()) return 0
+        val primary = current.substringBefore(',').lowercase()
+        return when {
+            primary == "zh-cn" || primary == "zh-hans" || primary.startsWith("zh-hans-") -> 1
+            primary == "zh-tw" || primary == "zh-hk" || primary == "zh-hant" || primary.startsWith("zh-hant-") -> 2
+            primary == "zh" -> 1
+            primary == "en" || primary.startsWith("en-") -> 3
+            else -> 0
+        }
+    }
+
+    fun applyPickerIndex(context: Context, index: Int) {
+        val tag = pickerTags.getOrElse(index) { "" }
+        setTags(context, tag)
+        if (Build.VERSION.SDK_INT < 33) {
+            (context as? Activity)?.recreate()
+        }
+    }
 
     /** Currently selected BCP-47 tags, or an empty string for "follow the system". */
     fun currentTags(context: Context): String =

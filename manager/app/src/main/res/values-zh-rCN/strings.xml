@@ -781,4 +781,7 @@
     <string name="theme_store_github_proxy">GitHub 下载加速前缀</string>
     <string name="theme_store_github_proxy_hint">用于加速 GitHub 主题包下载（留空则仅直连与默认镜像）</string>
     <string name="theme_download_connecting">正在竞速连接最快源…</string>
+    <string name="settings_language">应用语言</string>
+    <string name="settings_language_summary">切换 YuSU 界面显示语言</string>
+    <string name="settings_language_follow_system">跟随系统</string>
 </resources>

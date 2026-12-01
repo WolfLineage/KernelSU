@@ -209,7 +209,11 @@ private fun ThemeImportDialog(
     onPreview: (ThemeSelection) -> Unit,
     onApply: (ThemeSelection) -> Unit,
 ) {
-    var selected by remember(theme) { mutableStateOf(theme.available) }
+    // Exclude LANGUAGE from default selection so importing an English/foreign theme never hijacks
+    // the user's app locale unexpectedly; users can still tick it explicitly if desired.
+    var selected by remember(theme) {
+        mutableStateOf((theme.available - ThemePart.LANGUAGE).ifEmpty { theme.available })
+    }
     val allSelected = selected.size == theme.available.size
     AlertDialog(
         onDismissRequest = onDismiss,
