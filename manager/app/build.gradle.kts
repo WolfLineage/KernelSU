@@ -182,6 +182,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.navigationevent.compose)
 
     implementation(libs.com.github.topjohnwu.libsu.core)
@@ -221,7 +222,10 @@ dependencies {
     // retained for ScriptPackage Unix-mode ZIP validation
     implementation(libs.commons.compress)
 
+    implementation(libs.coil.compose)
+
     testImplementation(libs.junit)
+    testImplementation(libs.org.json)
 }
 
 kotlin {
