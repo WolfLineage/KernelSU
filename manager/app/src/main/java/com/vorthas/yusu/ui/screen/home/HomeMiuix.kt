@@ -275,6 +275,17 @@ private fun StatusCard(
     state: HomeUiState,
     actions: HomeActions,
 ) {
+    val workCardSurface = rememberActiveWorkCardSurface()
+    if (shouldUseGridStatusLayout(workCardSurface)) {
+        HomeGridStatusSection(
+            state = state,
+            actions = actions,
+            workCardSurface = workCardSurface,
+            isMiuix = true,
+        )
+        return
+    }
+    val homeThemeSettings = rememberHomeThemeSettings()
     val wpTokens = LocalFolkWallpaperTokens.current
     val defaultCardColors = wpTokens?.let { CardDefaults.defaultColors(color = it.group.fill) } ?: CardDefaults.defaultColors()
     Column {
@@ -288,10 +299,14 @@ private fun StatusCard(
                         append(" [${stringResource(id = R.string.jailbreak_mode)}]")
                     }
                 }
-                val workingMode = when (state.lkmMode) {
-                    null -> null
-                    true -> "LKM"
-                    else -> "GKI"
+                val workingMode = if (homeThemeSettings.listWorkingCardModeHidden) {
+                    null
+                } else {
+                    when (state.lkmMode) {
+                        null -> null
+                        true -> "LKM"
+                        else -> "GKI"
+                    }
                 }
                 val workingText = "${stringResource(id = R.string.home_working)}$workingState"
 

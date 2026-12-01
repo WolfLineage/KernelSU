@@ -112,7 +112,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
+import com.vorthas.yusu.ui.component.material.ChromeEdge
+import com.vorthas.yusu.ui.component.material.WallpaperChromeZone
 import com.vorthas.yusu.ui.component.material.expressiveTopAppBarColors
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -749,9 +752,20 @@ internal fun dialogFieldColors() = androidx.compose.material3.OutlinedTextFieldD
 )
 
 @Composable
-private fun toolSurfaceColor(): Color = when (LocalUiMode.current) {
-    UiMode.Miuix -> MiuixTheme.colorScheme.surface
-    UiMode.Material -> MaterialTheme.colorScheme.surfaceContainerHigh
+private fun toolSurfaceColor(): Color {
+    val wpTokens = LocalFolkWallpaperTokens.current
+    if (wpTokens != null) {
+        return wpTokens.chromeControlFill(
+            when (LocalUiMode.current) {
+                UiMode.Miuix -> MiuixTheme.colorScheme.surfaceContainer
+                UiMode.Material -> MaterialTheme.colorScheme.surfaceContainerHigh
+            }
+        )
+    }
+    return when (LocalUiMode.current) {
+        UiMode.Miuix -> MiuixTheme.colorScheme.surface
+        UiMode.Material -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
 }
 
 @Composable
@@ -786,30 +800,35 @@ internal fun FileManagerScreenMaterial(
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
 
+    val wpTokens = LocalFolkWallpaperTokens.current
+
     Scaffold(
+        containerColor = if (wpTokens != null) Color.Transparent else MaterialTheme.colorScheme.surface,
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(if (state.pickMode) R.string.pick_file_title else R.string.file_manager)) },
-                // MT-style hamburger: opens the quick navigation menu from the top-left.
-                navigationIcon = {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Filled.Menu, contentDescription = "菜单")
-                    }
-                },
-                // Back/forward/swap live in the bottom action bar (MT style); the top bar
-                // only keeps bookmarks and search. Removing the redundant back arrow also
-                // avoids a dead-looking icon on the pager page.
-                actions = {
-                    IconButton(onClick = actions.onShowBookmarks) {
-                        Icon(Icons.Filled.Bookmark, contentDescription = "书签")
-                    }
-                    IconButton(onClick = { searchOpen = true }) {
-                        Icon(Icons.Outlined.Search, contentDescription = "搜索")
-                    }
-                },
-                colors = expressiveTopAppBarColors(),
-                windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-            )
+            WallpaperChromeZone(edge = ChromeEdge.Top) {
+                TopAppBar(
+                    title = { Text(stringResource(if (state.pickMode) R.string.pick_file_title else R.string.file_manager)) },
+                    // MT-style hamburger: opens the quick navigation menu from the top-left.
+                    navigationIcon = {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Filled.Menu, contentDescription = "菜单")
+                        }
+                    },
+                    // Back/forward/swap live in the bottom action bar (MT style); the top bar
+                    // only keeps bookmarks and search. Removing the redundant back arrow also
+                    // avoids a dead-looking icon on the pager page.
+                    actions = {
+                        IconButton(onClick = actions.onShowBookmarks) {
+                            Icon(Icons.Filled.Bookmark, contentDescription = "书签")
+                        }
+                        IconButton(onClick = { searchOpen = true }) {
+                            Icon(Icons.Outlined.Search, contentDescription = "搜索")
+                        }
+                    },
+                    colors = expressiveTopAppBarColors(),
+                    windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                )
+            }
         }
     ) { padding ->
         Column(

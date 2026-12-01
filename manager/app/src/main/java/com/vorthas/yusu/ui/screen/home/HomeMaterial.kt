@@ -203,6 +203,17 @@ private fun StatusCard(
     state: HomeUiState,
     actions: HomeActions,
 ) {
+    val workCardSurface = rememberActiveWorkCardSurface()
+    if (shouldUseGridStatusLayout(workCardSurface)) {
+        HomeGridStatusSection(
+            state = state,
+            actions = actions,
+            workCardSurface = workCardSurface,
+            isMiuix = false,
+        )
+        return
+    }
+    val homeThemeSettings = rememberHomeThemeSettings()
     Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
         val ksuActive = state.ksuVersion != null
         val notInstalled = !ksuActive && state.kernelVersion.isGKI()
@@ -231,7 +242,7 @@ private fun StatusCard(
             notInstalled -> stringResource(R.string.home_click_to_install)
             else -> stringResource(R.string.home_unsupported_reason)
         }
-        val workingMode = if (ksuActive) {
+        val workingMode = if (ksuActive && !homeThemeSettings.listWorkingCardModeHidden) {
             when (state.lkmMode) {
                 null -> ""
                 true -> "LKM"

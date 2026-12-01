@@ -21,7 +21,9 @@ import com.vorthas.yusu.ui.screen.home.HomeUiState
 import com.vorthas.yusu.ui.screen.home.SystemInfo
 import com.vorthas.yusu.ui.screen.home.getManagerVersion
 import com.vorthas.yusu.ui.util.checkNewVersion
+import com.vorthas.yusu.ui.util.getModuleCount
 import com.vorthas.yusu.ui.util.getSELinuxStatusRaw
+import com.vorthas.yusu.ui.util.getSuperuserCount
 import com.vorthas.yusu.ui.util.module.LatestVersionInfo
 import com.vorthas.yusu.ui.util.resolveDeviceName
 import com.vorthas.yusu.ui.util.rootAvailable
@@ -35,7 +37,17 @@ class HomeViewModel(
 
     fun refresh() {
         viewModelScope.launch {
-            val baseState = withContext(Dispatchers.IO) { buildState() }
+            val baseState = withContext(Dispatchers.IO) {
+                val base = buildState()
+                if (Natives.isFullFeatured() && base.isRootAvailable) {
+                    base.copy(
+                        superuserCount = getSuperuserCount(),
+                        moduleCount = getModuleCount(),
+                    )
+                } else {
+                    base
+                }
+            }
             _uiState.update { baseState }
             if (baseState.checkUpdateEnabled) {
                 val latestVersionInfo = withContext(Dispatchers.IO) { checkNewVersion() }
