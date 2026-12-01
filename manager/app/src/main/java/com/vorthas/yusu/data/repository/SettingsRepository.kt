@@ -9,6 +9,16 @@ interface SettingsRepository {
     var keyColor: Int
     var colorStyle: String
     var colorSpec: String
+    var useSystemDynamicColor: Boolean
+    var colorGenerationMode: String
+    var colorContrast: String
+    var statsTopLayout: String
+    var listWorkingCardModeHidden: Boolean
+    var homeLayoutStyle: String
+    /** Theme store transfer mode; see `ThemeStoreMode`. Empty means no choice has been made yet. */
+    var themeStoreMode: String
+    /** Theme store index endpoint URL (defaults to `ThemeStoreHttp.DEFAULT_THEMES_URL`). */
+    var themeStoreUrl: String
     var enablePredictiveBack: Boolean
     var enableSwipeDismiss: Boolean
     var pagerInterceptionMode: Int

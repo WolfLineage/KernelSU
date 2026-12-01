@@ -150,23 +150,30 @@ enum class BottomBarDestination(
     val icon: ImageVector,
     val selectedIcon: ImageVector = icon,
     val unselectedIcon: ImageVector = icon,
+    /**
+     * Canonical destination name used inside `.fpt` theme packages. Kept aligned with the
+     * FolkPatch / FinaSU ecosystem so bottom-bar icons can round-trip between apps.
+     */
+    val themeKey: String,
 ) {
-    Home(R.string.home, Icons.Rounded.Cottage, Icons.Filled.Home, Icons.Outlined.Home),
-    SuperUser(R.string.superuser, Icons.Rounded.Security, Icons.Filled.Shield, Icons.Outlined.Shield),
-    Module(R.string.module, Icons.Rounded.Extension, Icons.Filled.Extension, Icons.Outlined.Extension),
+    Home(R.string.home, Icons.Rounded.Cottage, Icons.Filled.Home, Icons.Outlined.Home, "Home"),
+    SuperUser(R.string.superuser, Icons.Rounded.Security, Icons.Filled.Shield, Icons.Outlined.Shield, "SuperUser"),
+    Module(R.string.module, Icons.Rounded.Extension, Icons.Filled.Extension, Icons.Outlined.Extension, "AModule"),
     FileManager(
         R.string.file_manager,
         Icons.Rounded.Folder,
         Icons.Filled.Folder,
         Icons.Outlined.Folder,
+        "FileManager",
     ),
     Terminal(
         R.string.terminal,
         Icons.Rounded.Terminal,
         Icons.Filled.Terminal,
         Icons.Outlined.Terminal,
+        "Terminal",
     ),
-    Setting(R.string.settings, Icons.Rounded.Settings, Icons.Filled.Settings, Icons.Outlined.Settings)
+    Setting(R.string.settings, Icons.Rounded.Settings, Icons.Filled.Settings, Icons.Outlined.Settings, "Settings")
 }
 
 internal fun navigationBadgeFor(

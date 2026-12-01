@@ -9,6 +9,8 @@ import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.topjohnwu.superuser.ShellUtils
 import com.vorthas.yusu.Natives
+import com.vorthas.yusu.data.themestore.ThemeStoreHttp
+import com.vorthas.yusu.data.themestore.ThemeStoreMode
 import com.vorthas.yusu.ksuApp
 import com.vorthas.yusu.svc.BootCompletedReceiver
 import com.vorthas.yusu.ui.UiMode
@@ -49,7 +51,13 @@ class SettingsRepositoryImpl : SettingsRepository {
 
     private companion object {
         private const val INTENT_TOKEN_KEY = "intent_token"
+        private const val DEFAULT_HOME_LAYOUT_STYLE = "circle"
         private val secureRandom = SecureRandom()
+
+        private fun normalizeHomeLayoutStyle(value: String?): String = when (value) {
+            "kernelsu", "focus", "dashboard_ui", "stats", DEFAULT_HOME_LAYOUT_STYLE -> value
+            else -> DEFAULT_HOME_LAYOUT_STYLE
+        }
     }
 
     private val prefs by lazy {
@@ -87,6 +95,43 @@ class SettingsRepositoryImpl : SettingsRepository {
     override var colorSpec: String
         get() = prefs.getString("color_spec", ColorSpec.SpecVersion.SPEC_2025.name) ?: ColorSpec.SpecVersion.SPEC_2025.name
         set(value) = prefs.edit { putString("color_spec", value) }
+
+    override var useSystemDynamicColor: Boolean
+        get() = prefs.getBoolean("use_system_dynamic_color", keyColor == 0)
+        set(value) = prefs.edit { putBoolean("use_system_dynamic_color", value) }
+
+    override var colorGenerationMode: String
+        get() = prefs.getString("color_generation_mode", "custom") ?: "custom"
+        set(value) = prefs.edit { putString("color_generation_mode", value) }
+
+    override var colorContrast: String
+        get() = prefs.getString("color_contrast", "STANDARD") ?: "STANDARD"
+        set(value) = prefs.edit { putString("color_contrast", value) }
+
+    override var statsTopLayout: String
+        get() = prefs.getString("stats_top_layout", "list") ?: "list"
+        set(value) = prefs.edit { putString("stats_top_layout", value) }
+
+    override var listWorkingCardModeHidden: Boolean
+        get() = prefs.getBoolean("list_working_card_mode_hidden", false)
+        set(value) = prefs.edit { putBoolean("list_working_card_mode_hidden", value) }
+
+    override var homeLayoutStyle: String
+        get() = normalizeHomeLayoutStyle(prefs.getString("home_layout_style", DEFAULT_HOME_LAYOUT_STYLE))
+        set(value) = prefs.edit { putString("home_layout_style", normalizeHomeLayoutStyle(value)) }
+
+    override var themeStoreMode: String
+        get() = prefs.getString("theme_store_mode", ThemeStoreMode.UNSET) ?: ThemeStoreMode.UNSET
+        set(value) = prefs.edit { putString("theme_store_mode", value) }
+
+    override var themeStoreUrl: String
+        get() = prefs.getString("theme_store_url", ThemeStoreHttp.DEFAULT_THEMES_URL)
+            ?.takeIf { it.isNotBlank() }
+            ?: ThemeStoreHttp.DEFAULT_THEMES_URL
+        set(value) = prefs.edit {
+            val trimmed = value.trim()
+            putString("theme_store_url", trimmed.ifEmpty { ThemeStoreHttp.DEFAULT_THEMES_URL })
+        }
 
     override var enablePredictiveBack: Boolean
         get() = prefs.getBoolean("enable_predictive_back", false)
