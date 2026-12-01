@@ -784,4 +784,7 @@
     <string name="wallpaper_work_card_section">Work card</string>
     <string name="theme_store_source_url">Theme store source URL</string>
     <string name="theme_store_source_url_hint">Leave empty to use default (https://folk.mysqil.com/api/themes)</string>
+    <string name="theme_store_github_proxy">GitHub download accelerator</string>
+    <string name="theme_store_github_proxy_hint">Prefix for GitHub theme downloads (leave empty for direct)</string>
+    <string name="theme_download_connecting">Connecting to fastest mirror…</string>
 </resources>

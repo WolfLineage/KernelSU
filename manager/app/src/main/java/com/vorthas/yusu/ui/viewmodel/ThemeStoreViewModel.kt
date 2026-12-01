@@ -38,10 +38,12 @@ import org.json.JSONObject
 class ThemeStoreViewModel : ViewModel() {
 
     private val context: Context = ksuApp
-    private val themeDownloader = ThemeDownloader(context)
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
     private val settingsRepository = SettingsRepositoryImpl()
+    private val themeDownloader = ThemeDownloader(
+        context = context,
+        githubProxyProvider = { settingsRepository.themeGithubProxy },
+    )
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     /**
      * How a theme reaches the user: downloaded in the app ([ThemeStoreMode.BUILTIN]), or handed to
@@ -55,6 +57,9 @@ class ThemeStoreViewModel : ViewModel() {
     var themeStoreUrl by mutableStateOf(settingsRepository.themeStoreUrl)
         private set
 
+    var themeGithubProxy by mutableStateOf(settingsRepository.themeGithubProxy)
+        private set
+
     val isCompatMode: Boolean
         get() = ThemeStoreMode.isCompat(themeStoreMode)
 
@@ -62,6 +67,7 @@ class ThemeStoreViewModel : ViewModel() {
     fun syncThemeStoreMode() {
         themeStoreMode = settingsRepository.themeStoreMode
         themeStoreUrl = settingsRepository.themeStoreUrl
+        themeGithubProxy = settingsRepository.themeGithubProxy
     }
 
     fun updateThemeStoreMode(mode: String) {
@@ -74,6 +80,11 @@ class ThemeStoreViewModel : ViewModel() {
         settingsRepository.themeStoreUrl = resolved
         themeStoreUrl = settingsRepository.themeStoreUrl
         fetchThemes()
+    }
+
+    fun updateThemeGithubProxy(prefix: String) {
+        settingsRepository.themeGithubProxy = prefix.trim()
+        themeGithubProxy = settingsRepository.themeGithubProxy
     }
 
     private var allThemes: List<RemoteTheme> = emptyList()

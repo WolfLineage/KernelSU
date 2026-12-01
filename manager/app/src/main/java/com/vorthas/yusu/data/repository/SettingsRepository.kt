@@ -19,6 +19,8 @@ interface SettingsRepository {
     var themeStoreMode: String
     /** Theme store index endpoint URL (defaults to `ThemeStoreHttp.DEFAULT_THEMES_URL`). */
     var themeStoreUrl: String
+    /** Optional GitHub release accelerator prefix (e.g. `https://gh-proxy.com/`); empty disables proxy. */
+    var themeGithubProxy: String
     var enablePredictiveBack: Boolean
     var enableSwipeDismiss: Boolean
     var pagerInterceptionMode: Int

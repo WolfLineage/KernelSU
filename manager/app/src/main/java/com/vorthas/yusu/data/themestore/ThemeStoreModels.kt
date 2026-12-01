@@ -80,6 +80,10 @@ data class DownloadProgress(
     val overallProgress: Float,
     val status: DownloadStatus,
     val errorMessage: String? = null,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = -1L,
+    val speedBytesPerSec: Long = 0L,
+    val activeHost: String = "",
 )
 
 enum class DownloadStatus {

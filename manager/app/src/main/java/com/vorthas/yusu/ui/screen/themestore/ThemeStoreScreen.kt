@@ -66,6 +66,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -376,7 +377,9 @@ fun ThemeStoreScreen() {
     if (showSourceUrl) {
         ThemeStoreSourceUrlDialog(
             currentUrl = viewModel.themeStoreUrl,
-            onSave = { url ->
+            currentGithubProxy = viewModel.themeGithubProxy,
+            onSave = { url, proxy ->
+                viewModel.updateThemeGithubProxy(proxy)
                 viewModel.updateThemeStoreUrl(url)
                 showSourceUrl = false
             },
@@ -395,10 +398,12 @@ fun ThemeStoreScreen() {
 @Composable
 private fun ThemeStoreSourceUrlDialog(
     currentUrl: String,
-    onSave: (String) -> Unit,
+    currentGithubProxy: String,
+    onSave: (String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var url by remember(currentUrl) { mutableStateOf(currentUrl) }
+    var githubProxy by remember(currentGithubProxy) { mutableStateOf(currentGithubProxy) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.theme_store_source_url)) },
@@ -415,16 +420,31 @@ private fun ThemeStoreSourceUrlDialog(
                     shape = FolkShape.Corner16,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = githubProxy,
+                    onValueChange = { githubProxy = it },
+                    label = { Text(stringResource(R.string.theme_store_github_proxy)) },
+                    placeholder = { Text(com.vorthas.yusu.data.themestore.ThemeDownloader.DEFAULT_GITHUB_PROXY) },
+                    supportingText = {
+                        Text(stringResource(R.string.theme_store_github_proxy_hint), style = FolkType.Caption)
+                    },
+                    singleLine = true,
+                    shape = FolkShape.Corner16,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(url) }) {
+            Button(onClick = { onSave(url, githubProxy) }) {
                 Text(stringResource(R.string.theme_store_filter_apply))
             }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { onSave("") }) {
+                TextButton(onClick = {
+                    onSave("", com.vorthas.yusu.data.themestore.ThemeDownloader.DEFAULT_GITHUB_PROXY)
+                }) {
                     Text(stringResource(R.string.theme_store_filter_reset))
                 }
                 TextButton(onClick = onDismiss) {
@@ -649,6 +669,47 @@ private fun DownloadProgressDialog(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
+                val downloaded = progress?.downloadedBytes ?: 0L
+                val total = progress?.totalBytes ?: -1L
+                val speed = progress?.speedBytesPerSec ?: 0L
+                val host = progress?.activeHost.orEmpty()
+                val transferLine = when {
+                    downloaded > 0L -> buildString {
+                        append(formatTransferSize(downloaded))
+                        if (total > 0L) {
+                            append(" / ")
+                            append(formatTransferSize(total))
+                        }
+                        if (speed > 0L) {
+                            append(" · ")
+                            append(formatTransferSize(speed))
+                            append("/s")
+                        }
+                        if (host.isNotBlank()) {
+                            append(" · ")
+                            append(host)
+                        }
+                    }
+                    !paused -> buildString {
+                        append(stringResource(R.string.theme_download_connecting))
+                        if (host.isNotBlank()) {
+                            append(" (")
+                            append(host)
+                            append(")")
+                        }
+                    }
+                    else -> ""
+                }
+                if (transferLine.isNotEmpty()) {
+                    Text(
+                        text = transferLine,
+                        style = FolkType.Caption,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -785,4 +846,10 @@ private fun ThemeFilterDialog(
             }
         },
     )
+}
+
+private fun formatTransferSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> "%.2f MB".format(bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> "%.1f KB".format(bytes / 1024.0)
+    else -> "$bytes B"
 }

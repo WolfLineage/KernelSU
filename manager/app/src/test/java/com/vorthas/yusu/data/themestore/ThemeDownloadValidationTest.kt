@@ -84,7 +84,8 @@ class ThemeDownloadValidationTest {
 
     @Test
     fun buildCandidateDownloadUrlsOrdersNormalizesAndDeduplicates() {
-        val candidates = buildCandidateDownloadUrls(
+        // Without proxy: direct GitHub comes before throttled folk.mysqil.com fallback.
+        val direct = buildCandidateDownloadUrls(
             primaryUrl = "https://github.com/org/repo/releases/download/v1/a.fpt",
             mirrors = listOf(
                 "https://github.com/org/repo/releases/download/v1/a.fpt",
@@ -94,15 +95,44 @@ class ThemeDownloadValidationTest {
                 "http://cdn.folk.mysqil.com/themes/a.fpt",
                 "   ",
             ),
+            githubProxyPrefix = "",
         )
         assertEquals(
             listOf(
+                "https://github.com/org/repo/releases/download/v1/a.fpt",
                 "https://folk.mysqil.com/themes/a.fpt",
                 "https://cdn.folk.mysqil.com/themes/a.fpt",
-                "https://github.com/org/repo/releases/download/v1/a.fpt",
             ),
-            candidates,
+            direct,
         )
+
+        // With GitHub proxy: proxied GitHub + direct GitHub precede folk.mysqil.com fallback.
+        val proxied = buildCandidateDownloadUrls(
+            primaryUrl = "https://github.com/org/repo/releases/download/v1/a.fpt",
+            mirrors = listOf("http://folk.mysqil.com/themes/a.fpt"),
+            githubProxyPrefix = "https://gh-proxy.com/",
+        )
+        assertEquals(
+            listOf(
+                "https://gh-proxy.com/https://github.com/org/repo/releases/download/v1/a.fpt",
+                "https://github.com/org/repo/releases/download/v1/a.fpt",
+                "https://folk.mysqil.com/themes/a.fpt",
+            ),
+            proxied,
+        )
+    }
+
+    @Test
+    fun parseContentRangeTotalAndSplitIntoRangesAreExact() {
+        assertEquals(26776240L, parseContentRangeTotal("bytes 0-0/26776240"))
+        assertEquals(-1L, parseContentRangeTotal("bytes 0-0/*"))
+        assertEquals(-1L, parseContentRangeTotal(null))
+
+        assertEquals(
+            listOf(0L to 2L, 3L to 5L, 6L to 7L, 8L to 9L),
+            splitIntoRanges(10L, 4),
+        )
+        assertEquals(listOf(0L to 2L), splitIntoRanges(3L, 1))
     }
 
     @Test

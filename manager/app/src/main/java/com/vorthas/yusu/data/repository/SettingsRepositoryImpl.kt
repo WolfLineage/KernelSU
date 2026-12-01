@@ -9,6 +9,7 @@ import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.topjohnwu.superuser.ShellUtils
 import com.vorthas.yusu.Natives
+import com.vorthas.yusu.data.themestore.ThemeDownloader
 import com.vorthas.yusu.data.themestore.ThemeStoreHttp
 import com.vorthas.yusu.data.themestore.ThemeStoreMode
 import com.vorthas.yusu.ksuApp
@@ -131,6 +132,13 @@ class SettingsRepositoryImpl : SettingsRepository {
         set(value) = prefs.edit {
             val trimmed = value.trim()
             putString("theme_store_url", trimmed.ifEmpty { ThemeStoreHttp.DEFAULT_THEMES_URL })
+        }
+
+    override var themeGithubProxy: String
+        get() = prefs.getString("theme_github_proxy", ThemeDownloader.DEFAULT_GITHUB_PROXY)
+            ?: ThemeDownloader.DEFAULT_GITHUB_PROXY
+        set(value) = prefs.edit {
+            putString("theme_github_proxy", value.trim())
         }
 
     override var enablePredictiveBack: Boolean

@@ -778,4 +778,7 @@
     <string name="wallpaper_work_card_section">工作卡片</string>
     <string name="theme_store_source_url">主题商店源地址</string>
     <string name="theme_store_source_url_hint">留空则使用默认源（https://folk.mysqil.com/api/themes）</string>
+    <string name="theme_store_github_proxy">GitHub 下载加速前缀</string>
+    <string name="theme_store_github_proxy_hint">用于加速 GitHub 主题包下载（留空则仅直连与默认镜像）</string>
+    <string name="theme_download_connecting">正在竞速连接最快源…</string>
 </resources>
