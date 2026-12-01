@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -60,7 +61,39 @@
                     android:host="webui"
                     android:scheme="yusu" />
             </intent-filter>
+            <!-- Theme package (.fpt) opened from a file manager or the system "open with" sheet.
+                 File managers deliver either a typed or an untyped VIEW intent, so both shapes are
+                 declared: the first matches providers that set a MIME type, the second matches
+                 intents that carry none. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:mimeType="*/*" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\\.fpt" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\\.fpt" />
+            </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ui.themepreview.ThemePreviewActivity"
+            android:exported="false"
+            android:theme="@style/Theme.YuSU" />
 
         <!-- File-manager integrations live on an alias so the setting can hide the app
              from choosers entirely. Default off; SettingsRepositoryImpl syncs the state. -->
