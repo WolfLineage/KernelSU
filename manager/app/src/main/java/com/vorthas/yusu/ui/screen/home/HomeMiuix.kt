@@ -58,6 +58,8 @@ import com.vorthas.yusu.Natives
 import com.vorthas.yusu.R
 import com.vorthas.yusu.ui.component.WarningLevel
 import com.vorthas.yusu.ui.component.dialog.rememberConfirmDialog
+import com.vorthas.yusu.ui.component.material.ChromeEdge
+import com.vorthas.yusu.ui.component.material.WallpaperChromeZone
 import com.vorthas.yusu.ui.component.miuix.WarningCard
 import com.vorthas.yusu.ui.component.rebootlistpopup.RebootListPopupMiuix
 import com.vorthas.yusu.ui.component.statustag.StatusTag
@@ -66,6 +68,7 @@ import com.vorthas.yusu.ui.theme.isInDarkTheme
 import com.vorthas.yusu.ui.util.BlurredBar
 import com.vorthas.yusu.ui.util.module.LatestVersionInfo
 import com.vorthas.yusu.ui.util.rememberBlurBackdrop
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -97,8 +100,10 @@ fun HomePagerMiuix(
     val enableBlur = LocalEnableBlur.current
     val backdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val barColor = if (blurActive || wpTokens != null) Color.Transparent else colorScheme.surface
     Scaffold(
+        containerColor = if (wpTokens != null) Color.Transparent else colorScheme.surface,
         topBar = {
             TopBar(
                 scrollBehavior = scrollBehavior,
@@ -186,7 +191,12 @@ private fun TelegramChannelCard(
     modifier: Modifier = Modifier,
 ) {
     val url = stringResource(R.string.home_telegram_channel_url)
-    Card(modifier = modifier) {
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val cardColors = wpTokens?.let { CardDefaults.defaultColors(color = it.group.fill) } ?: CardDefaults.defaultColors()
+    Card(
+        modifier = modifier,
+        colors = cardColors,
+    ) {
         ArrowPreference(
             title = stringResource(R.string.home_telegram_channel),
             summary = stringResource(R.string.home_telegram_channel_summary),
@@ -243,15 +253,20 @@ private fun TopBar(
     backdrop: LayerBackdrop?,
     barColor: Color,
 ) {
-    BlurredBar(backdrop) {
-        TopAppBar(
-            color = barColor,
-            title = stringResource(R.string.app_name),
-            actions = {
-                RebootListPopupMiuix()
-            },
-            scrollBehavior = scrollBehavior
-        )
+    WallpaperChromeZone(
+        edge = ChromeEdge.Top,
+        progress = { scrollBehavior.state.collapsedFraction },
+    ) {
+        BlurredBar(backdrop) {
+            TopAppBar(
+                color = barColor,
+                title = stringResource(R.string.app_name),
+                actions = {
+                    RebootListPopupMiuix()
+                },
+                scrollBehavior = scrollBehavior
+            )
+        }
     }
 }
 
@@ -260,6 +275,8 @@ private fun StatusCard(
     state: HomeUiState,
     actions: HomeActions,
 ) {
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val defaultCardColors = wpTokens?.let { CardDefaults.defaultColors(color = it.group.fill) } ?: CardDefaults.defaultColors()
     Column {
         when {
             state.ksuVersion != null -> {
@@ -284,14 +301,15 @@ private fun StatusCard(
                         .height(IntrinsicSize.Min),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val activeBaseColor = when {
+                        isDynamicColor -> colorScheme.secondaryContainer
+                        isInDarkTheme() -> Color(0xFF1A3825)
+                        else -> Color(0xFFDFFAE4)
+                    }
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.defaultColors(
-                            color = when {
-                                isDynamicColor -> colorScheme.secondaryContainer
-                                isInDarkTheme() -> Color(0xFF1A3825)
-                                else -> Color(0xFFDFFAE4)
-                            }
+                            color = wpTokens?.let { activeBaseColor.copy(alpha = it.selection.alpha) } ?: activeBaseColor
                         ),
                         onClick = {
                             if (!state.isLateLoadMode) {
@@ -387,6 +405,7 @@ private fun StatusCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Card(
                         modifier = Modifier.weight(1f),
+                        colors = defaultCardColors,
                         onClick = {
                             if (!state.isLateLoadMode) {
                                 actions.onInstallClick()
@@ -422,6 +441,7 @@ private fun StatusCard(
 
             else -> {
                 Card(
+                    colors = defaultCardColors,
                     onClick = {
                         if (!state.isLateLoadMode) {
                             actions.onInstallClick()
@@ -505,11 +525,17 @@ private fun InfoCard(
         else -> stringResource(R.string.seccomp_status_unknown)
     }
 
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val cardColors = wpTokens?.let { CardDefaults.defaultColors(color = it.group.fill) } ?: CardDefaults.defaultColors()
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = cardColors,
+        ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 InfoText(
                     icon = Icons.Filled.Tag,
@@ -534,7 +560,10 @@ private fun InfoCard(
                 )
             }
         }
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = cardColors,
+        ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 InfoText(
                     icon = Icons.Filled.Security,

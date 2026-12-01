@@ -28,11 +28,14 @@ import androidx.compose.material.icons.rounded.LayersClear
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,11 +48,17 @@ import androidx.compose.ui.unit.dp
 import com.vorthas.yusu.R
 import com.vorthas.yusu.ui.UiMode
 import com.vorthas.yusu.ui.component.KsuIsValid
+import com.vorthas.yusu.ui.component.material.ChromeEdge
+import com.vorthas.yusu.ui.component.material.WallpaperChromeZone
 import com.vorthas.yusu.ui.component.uninstalldialog.UninstallDialog
+import com.vorthas.yusu.ui.navigation3.LocalNavigator
+import com.vorthas.yusu.ui.navigation3.Route
 import com.vorthas.yusu.ui.theme.LocalEnableBlur
 import com.vorthas.yusu.ui.util.BlurredBar
 import com.vorthas.yusu.ui.util.rememberBlurBackdrop
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -72,22 +81,30 @@ fun SettingPagerMiuix(
     actions: SettingsScreenActions,
     bottomInnerPadding: Dp,
 ) {
+    val navigator = LocalNavigator.current
     val scrollBehavior = MiuixScrollBehavior()
     val enableBlur = LocalEnableBlur.current
     val backdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val barColor = if (blurActive || wpTokens != null) Color.Transparent else colorScheme.surface
+    val cardColors = wpTokens?.let { CardDefaults.defaultColors(color = it.group.fill) } ?: CardDefaults.defaultColors()
     val showUninstallDialog = rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
-
+        containerColor = if (wpTokens != null) Color.Transparent else colorScheme.surface,
         topBar = {
-            BlurredBar(backdrop) {
-                TopAppBar(
-                    color = barColor,
-                    title = stringResource(R.string.settings),
-                    scrollBehavior = scrollBehavior
-                )
+            WallpaperChromeZone(
+                edge = ChromeEdge.Top,
+                progress = { scrollBehavior.state.collapsedFraction },
+            ) {
+                BlurredBar(backdrop) {
+                    TopAppBar(
+                        color = barColor,
+                        title = stringResource(R.string.settings),
+                        scrollBehavior = scrollBehavior
+                    )
+                }
             }
         },
         popupHost = { },
@@ -109,6 +126,7 @@ fun SettingPagerMiuix(
                         modifier = Modifier
                             .padding(top = 12.dp)
                             .fillMaxWidth(),
+                        colors = cardColors,
                     ) {
                         SwitchPreference(
                             title = stringResource(id = R.string.settings_check_update),
@@ -159,6 +177,7 @@ fun SettingPagerMiuix(
                         modifier = Modifier
                             .padding(top = 12.dp)
                             .fillMaxWidth(),
+                        colors = cardColors,
                     ) {
                         OverlayDropdownPreference(
                             title = stringResource(id = R.string.settings_ui_mode),
@@ -188,12 +207,54 @@ fun SettingPagerMiuix(
                             },
                             onClick = actions.onOpenTheme
                         )
+                        val wallpaperTitle = stringResource(id = R.string.wallpaper_title)
+                        ArrowPreference(
+                            title = wallpaperTitle,
+                            summary = stringResource(id = R.string.settings_wallpaper_summary),
+                            startAction = {
+                                Icon(
+                                    Icons.Rounded.Wallpaper,
+                                    modifier = Modifier.padding(end = 6.dp),
+                                    contentDescription = wallpaperTitle,
+                                    tint = colorScheme.onBackground
+                                )
+                            },
+                            onClick = { navigator.push(Route.Wallpaper) }
+                        )
+                        val themeStoreTitle = stringResource(id = R.string.theme_store_title)
+                        ArrowPreference(
+                            title = themeStoreTitle,
+                            summary = stringResource(id = R.string.theme_store_subtitle),
+                            startAction = {
+                                Icon(
+                                    Icons.Rounded.Storefront,
+                                    modifier = Modifier.padding(end = 6.dp),
+                                    contentDescription = themeStoreTitle,
+                                    tint = colorScheme.onBackground
+                                )
+                            },
+                            onClick = { navigator.push(Route.ThemeStore) }
+                        )
+                        val myThemesTitle = stringResource(id = R.string.my_themes_title)
+                        ArrowPreference(
+                            title = myThemesTitle,
+                            startAction = {
+                                Icon(
+                                    Icons.Rounded.Style,
+                                    modifier = Modifier.padding(end = 6.dp),
+                                    contentDescription = myThemesTitle,
+                                    tint = colorScheme.onBackground
+                                )
+                            },
+                            onClick = { navigator.push(Route.MyThemes) }
+                        )
                     }
 
                     Card(
                         modifier = Modifier
                             .padding(top = 12.dp)
                             .fillMaxWidth(),
+                        colors = cardColors,
                     ) {
                         SwitchPreference(
                             title = stringResource(id = R.string.settings_file_manager),
@@ -230,6 +291,7 @@ fun SettingPagerMiuix(
                             modifier = Modifier
                                 .padding(top = 12.dp)
                                 .fillMaxWidth(),
+                            colors = cardColors,
                         ) {
                             val profileTemplate = stringResource(id = R.string.settings_profile_template)
                             ArrowPreference(
@@ -253,6 +315,7 @@ fun SettingPagerMiuix(
                             modifier = Modifier
                                 .padding(top = 12.dp)
                                 .fillMaxWidth(),
+                            colors = cardColors,
                         ) {
                             val suCompatModeItems = listOf(
                                 stringResource(id = R.string.settings_mode_enable_by_default),
@@ -413,6 +476,7 @@ fun SettingPagerMiuix(
                             modifier = Modifier
                                 .padding(top = 12.dp)
                                 .fillMaxWidth(),
+                            colors = cardColors,
                         ) {
                             SwitchPreference(
                                 title = stringResource(id = R.string.settings_umount_modules_default),
@@ -480,6 +544,7 @@ fun SettingPagerMiuix(
                             modifier = Modifier
                                 .padding(top = 12.dp)
                                 .fillMaxWidth(),
+                            colors = cardColors,
                         ) {
                             val uninstall = stringResource(id = R.string.settings_uninstall)
                             ArrowPreference(

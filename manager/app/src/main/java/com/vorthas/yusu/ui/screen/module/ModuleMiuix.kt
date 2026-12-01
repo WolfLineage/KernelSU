@@ -109,6 +109,8 @@ import com.vorthas.yusu.ui.component.ScrollToTopOnChange
 import com.vorthas.yusu.ui.component.SearchStatus
 import com.vorthas.yusu.ui.component.dialog.rememberConfirmDialog
 import com.vorthas.yusu.ui.component.dialog.rememberLoadingDialog
+import com.vorthas.yusu.ui.component.material.ChromeEdge
+import com.vorthas.yusu.ui.component.material.WallpaperChromeZone
 import com.vorthas.yusu.ui.component.miuix.SearchBarFake
 import com.vorthas.yusu.ui.component.miuix.SearchBox
 import com.vorthas.yusu.ui.component.miuix.SearchPager
@@ -119,8 +121,10 @@ import com.vorthas.yusu.ui.util.BlurredBar
 import com.vorthas.yusu.ui.util.getFileName
 import com.vorthas.yusu.ui.util.reboot
 import com.vorthas.yusu.ui.util.rememberBlurBackdrop
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.FloatingActionButton
 import top.yukonga.miuix.kmp.basic.FloatingActionButtonDefaults
@@ -257,12 +261,18 @@ fun ModulePagerMiuix(
 
     val backdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val barColor = if (blurActive || wpTokens != null) Color.Transparent else colorScheme.surface
 
     Scaffold(
+        containerColor = if (wpTokens != null) Color.Transparent else colorScheme.surface,
         topBar = {
-            BlurredBar(backdrop) {
-                searchStatus.TopAppBarAnim(backgroundColor = barColor) {
+            WallpaperChromeZone(
+                edge = ChromeEdge.Top,
+                progress = { scrollBehavior.state.collapsedFraction },
+            ) {
+                BlurredBar(backdrop) {
+                    searchStatus.TopAppBarAnim(backgroundColor = barColor) {
                     TopAppBar(
                         color = barColor,
                         title = stringResource(R.string.module),
@@ -352,6 +362,7 @@ fun ModulePagerMiuix(
                         }
                     )
                 }
+            }
             }
         },
         floatingActionButton = {
@@ -779,10 +790,14 @@ fun ModuleItem(
     val maxLinesLimit = LocalModuleDescriptionMaxLines.current
     var expanded by rememberSaveable(module.id) { mutableStateOf(false) }
 
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val cardColors = wpTokens?.let { CardDefaults.defaultColors(color = it.group.fill) } ?: CardDefaults.defaultColors()
+
     Card(
         modifier = Modifier
             .padding(horizontal = 12.dp)
             .padding(bottom = 12.dp),
+        colors = cardColors,
         insideMargin = PaddingValues(16.dp),
         onClick = if (hasDescription) {
             { expanded = !expanded }

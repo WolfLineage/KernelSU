@@ -68,6 +68,8 @@ import com.vorthas.yusu.ui.component.AppIconImage
 import com.vorthas.yusu.ui.component.ListPopupDefaults
 import com.vorthas.yusu.ui.component.ScrollToTopOnChange
 import com.vorthas.yusu.ui.component.SearchStatus
+import com.vorthas.yusu.ui.component.material.ChromeEdge
+import com.vorthas.yusu.ui.component.material.WallpaperChromeZone
 import com.vorthas.yusu.ui.component.miuix.SearchBarFake
 import com.vorthas.yusu.ui.component.miuix.SearchBox
 import com.vorthas.yusu.ui.component.miuix.SearchPager
@@ -78,8 +80,10 @@ import com.vorthas.yusu.ui.util.BlurredBar
 import com.vorthas.yusu.ui.util.ownerNameForUid
 import com.vorthas.yusu.ui.util.rememberBlurBackdrop
 import com.vorthas.yusu.ui.viewmodel.AppSortType
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -120,12 +124,18 @@ fun SuperUserPagerMiuix(
 
     val backdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val barColor = if (blurActive || wpTokens != null) Color.Transparent else colorScheme.surface
 
     Scaffold(
+        containerColor = if (wpTokens != null) Color.Transparent else colorScheme.surface,
         topBar = {
-            BlurredBar(backdrop) {
-                searchStatus.TopAppBarAnim(backgroundColor = barColor) {
+            WallpaperChromeZone(
+                edge = ChromeEdge.Top,
+                progress = { scrollBehavior.state.collapsedFraction },
+            ) {
+                BlurredBar(backdrop) {
+                    searchStatus.TopAppBarAnim(backgroundColor = barColor) {
                     TopAppBar(
                         color = barColor,
                         title = stringResource(R.string.superuser),
@@ -283,6 +293,7 @@ fun SuperUserPagerMiuix(
                         }
                     )
                 }
+            }
             }
         },
         popupHost = {
@@ -492,6 +503,8 @@ private fun SimpleAppItem(
     app: AppInfo,
     matched: Boolean = false,
 ) {
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val cardColors = wpTokens?.let { CardDefaults.defaultColors(color = it.raised.fill) } ?: CardDefaults.defaultColors()
     Row {
         Box(
             modifier = Modifier
@@ -504,7 +517,8 @@ private fun SimpleAppItem(
         )
         Card(
             modifier = Modifier
-                .padding(start = 6.dp, end = 12.dp, bottom = 6.dp)
+                .padding(start = 6.dp, end = 12.dp, bottom = 6.dp),
+            colors = cardColors,
         ) {
             BasicComponent(
                 title = app.label,
@@ -547,10 +561,13 @@ private fun GroupItem(
             if (userId != 0) add(StatusMeta("USER $userId", bg, fg))
         }
     }
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val cardColors = wpTokens?.let { CardDefaults.defaultColors(color = it.group.fill) } ?: CardDefaults.defaultColors()
     Card(
         modifier = Modifier
             .padding(horizontal = 12.dp)
             .padding(bottom = 12.dp),
+        colors = cardColors,
         onClick = onClickPrimary,
         onLongPress = if (group.apps.size > 1) onToggleExpand else null,
         showIndication = true,

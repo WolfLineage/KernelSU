@@ -70,6 +70,7 @@ import com.vorthas.yusu.ui.component.material.TonalCard
 import com.vorthas.yusu.ui.component.material.expressiveTopAppBarColors
 import com.vorthas.yusu.ui.component.rebootlistpopup.RebootListPopup
 import com.vorthas.yusu.ui.component.statustag.StatusTag
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 
 @Composable
 fun HomePagerMaterial(
@@ -212,6 +213,8 @@ private fun StatusCard(
             MaterialTheme.colorScheme.errorContainer
         }
         val contentColor = MaterialTheme.colorScheme.contentColorFor(containerColor)
+        val wpTokens = LocalFolkWallpaperTokens.current
+        val surfaceColor = wpTokens?.let { containerColor.copy(alpha = it.selection.alpha) } ?: containerColor
 
         val statusIcon = when {
             ksuActive -> Icons.Rounded.CheckCircle
@@ -260,7 +263,7 @@ private fun StatusCard(
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = containerColor,
+            color = surfaceColor,
             contentColor = contentColor,
             shape = MaterialTheme.shapes.large,
             onClick = {
@@ -341,6 +344,8 @@ private fun WarningCard(
         WarningLevel.Error -> MaterialTheme.colorScheme.errorContainer
         WarningLevel.Notice -> MaterialTheme.colorScheme.tertiaryContainer
     }
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val surfaceColor = wpTokens?.let { containerColor.copy(alpha = it.selection.alpha) } ?: containerColor
     val content = @Composable {
         Row(
             modifier = Modifier
@@ -355,9 +360,9 @@ private fun WarningCard(
         }
     }
     if (onClick != null) {
-        TonalCard(containerColor = containerColor, onClick = onClick, content = content)
+        TonalCard(containerColor = surfaceColor, onClick = onClick, content = content)
     } else {
-        TonalCard(containerColor = containerColor, content = content)
+        TonalCard(containerColor = surfaceColor, content = content)
     }
 }
 
