@@ -56,6 +56,7 @@ WSA, ChromeOS 和运行在容器上的 Android 也可以与 KernelSU 一起工�
 
 - [KernelSU](https://github.com/tiann/KernelSU)：YuSU 所基于的上游内核级 Root 方案。
 - [FinaSU](https://github.com/LyraVoid/FinaSU) / [FolkPatch](https://github.com/LyraVoid/FolkPatch)：上游 GPL-3.0 主题商店与壁纸引擎。
+- [ReSuSFS](https://github.com/ahmed-alnassif/ReSuSFS)：上游 GPL-3.0 SuSFS 配置与隐藏规则引擎。
 - [kernel-assisted-superuser](https://git.zx2c4.com/kernel-assisted-superuser/about/)：KernelSU 的灵感。
 - [Magisk](https://github.com/topjohnwu/Magisk)：强大的 root 工具箱。
 - [genuine](https://github.com/brevent/genuine/)：apk v2 签名验证。

@@ -22,7 +22,7 @@ fun AboutScreen() {
     )
     val state = AboutUiState(
         title = stringResource(R.string.about),
-        appName = stringResource(R.string.app_name),
+        appName = "YuSU",
         versionName = BuildConfig.VERSION_NAME,
         links = extractLinks(htmlString),
     )

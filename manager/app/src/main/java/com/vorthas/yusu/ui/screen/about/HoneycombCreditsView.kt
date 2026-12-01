@@ -37,10 +37,10 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -127,12 +127,12 @@ fun HoneycombCreditsCard(
     val roleAuthor = stringResource(R.string.about_role_author)
     val roleContributor = stringResource(R.string.about_role_contributor)
     val roleProject = stringResource(R.string.about_role_project)
+    val roleUpstream = stringResource(R.string.about_role_upstream)
     val roleFeature = stringResource(R.string.about_role_feature)
     val roleCommunity = stringResource(R.string.about_role_community)
     val roleLicense = stringResource(R.string.about_role_license)
     val openLabel = stringResource(R.string.about_bubble_open_link)
     val telegramUrl = stringResource(R.string.home_telegram_channel_url)
-    val appName = stringResource(R.string.app_name)
 
     val authorName = stringResource(R.string.about_author_name)
     val authorDesc = stringResource(R.string.about_author_desc)
@@ -142,28 +142,24 @@ fun HoneycombCreditsCard(
     val githubDesc = stringResource(R.string.about_bubble_github_desc)
     val telegramDesc = stringResource(R.string.about_bubble_telegram_desc)
     val gplDesc = stringResource(R.string.about_bubble_gpl_desc)
-    val kernelTitle = stringResource(R.string.about_bubble_kernel)
-    val kernelDesc = stringResource(R.string.about_bubble_kernel_desc)
+    val ksuDesc = stringResource(R.string.about_bubble_ksu_desc)
+    val finasuDesc = stringResource(R.string.about_bubble_finasu_desc)
+    val folkpatchDesc = stringResource(R.string.about_bubble_folkpatch_desc)
+    val resusfsDesc = stringResource(R.string.about_bubble_resusfs_desc)
     val modulesTitle = stringResource(R.string.about_bubble_modules)
     val modulesDesc = stringResource(R.string.about_bubble_modules_desc)
-    val themesTitle = stringResource(R.string.about_bubble_themes)
-    val themesDesc = stringResource(R.string.about_bubble_themes_desc)
-    val filesTitle = stringResource(R.string.about_bubble_files)
-    val filesDesc = stringResource(R.string.about_bubble_files_desc)
     val terminalTitle = stringResource(R.string.about_bubble_terminal)
     val terminalDesc = stringResource(R.string.about_bubble_terminal_desc)
-    val selinuxTitle = stringResource(R.string.about_bubble_selinux)
-    val selinuxDesc = stringResource(R.string.about_bubble_selinux_desc)
     val superuserTitle = stringResource(R.string.about_bubble_superuser)
     val superuserDesc = stringResource(R.string.about_bubble_superuser_desc)
 
     val bubbles = remember(
         authorName, authorDesc, contributorName, contributorDesc,
-        appName, yusuDesc, githubDesc, telegramDesc, gplDesc, telegramUrl,
-        kernelTitle, kernelDesc, modulesTitle, modulesDesc, themesTitle, themesDesc,
-        filesTitle, filesDesc, terminalTitle, terminalDesc, selinuxTitle, selinuxDesc,
+        yusuDesc, githubDesc, telegramDesc, gplDesc, telegramUrl,
+        ksuDesc, finasuDesc, folkpatchDesc, resusfsDesc,
+        modulesTitle, modulesDesc, terminalTitle, terminalDesc,
         superuserTitle, superuserDesc,
-        roleAuthor, roleContributor, roleProject, roleFeature, roleCommunity, roleLicense,
+        roleAuthor, roleContributor, roleProject, roleUpstream, roleFeature, roleCommunity, roleLicense,
     ) {
         listOf(
             // Ring 0 — Center Hero: Author 屿上星 (Avatar #1)
@@ -196,7 +192,7 @@ fun HoneycombCreditsCard(
                 id = "yusu_app",
                 q = -1,
                 r = 0,
-                name = appName,
+                name = "YuSU",
                 role = roleProject,
                 description = yusuDesc,
                 accentColor = Color(0xFF4F8CFF),
@@ -228,26 +224,28 @@ fun HoneycombCreditsCard(
                 url = telegramUrl,
             ),
             HoneycombBubble(
-                id = "kernel_core",
+                id = "upstream_kernelsu",
                 q = -1,
                 r = 1,
-                name = kernelTitle,
-                role = roleFeature,
-                description = kernelDesc,
+                name = "KernelSU",
+                role = roleUpstream,
+                description = ksuDesc,
                 accentColor = Color(0xFF26A69A),
                 secondaryColor = Color(0xFF00796B),
                 vectorIcon = Icons.Rounded.Memory,
+                url = "https://github.com/tiann/KernelSU",
             ),
             HoneycombBubble(
-                id = "theme_engine",
+                id = "upstream_finasu",
                 q = 0,
                 r = 1,
-                name = themesTitle,
-                role = roleFeature,
-                description = themesDesc,
+                name = "FinaSU",
+                role = roleUpstream,
+                description = finasuDesc,
                 accentColor = Color(0xFFAB47BC),
                 secondaryColor = Color(0xFF7B1FA2),
                 vectorIcon = Icons.Rounded.Palette,
+                url = "https://github.com/LyraVoid/FinaSU",
             ),
             // Ring 2 — Symmetric outer watchOS ring (4-5-4 stadium)
             HoneycombBubble(
@@ -273,15 +271,16 @@ fun HoneycombCreditsCard(
                 vectorIcon = Icons.Rounded.Extension,
             ),
             HoneycombBubble(
-                id = "selinux",
+                id = "upstream_resusfs",
                 q = -1,
                 r = -1,
-                name = selinuxTitle,
-                role = roleFeature,
-                description = selinuxDesc,
+                name = "ReSuSFS",
+                role = roleUpstream,
+                description = resusfsDesc,
                 accentColor = Color(0xFFEF5350),
                 secondaryColor = Color(0xFFC62828),
                 vectorIcon = Icons.Rounded.Security,
+                url = "https://github.com/ahmed-alnassif/ReSuSFS",
             ),
             HoneycombBubble(
                 id = "gpl_license",
@@ -307,15 +306,16 @@ fun HoneycombCreditsCard(
                 vectorIcon = Icons.Rounded.Terminal,
             ),
             HoneycombBubble(
-                id = "file_manager",
+                id = "upstream_folkpatch",
                 q = 1,
                 r = 1,
-                name = filesTitle,
-                role = roleFeature,
-                description = filesDesc,
+                name = "FolkPatch",
+                role = roleUpstream,
+                description = folkpatchDesc,
                 accentColor = Color(0xFFFFCA28),
                 secondaryColor = Color(0xFFF57F17),
-                vectorIcon = Icons.Rounded.Folder,
+                vectorIcon = Icons.Rounded.Style,
+                url = "https://github.com/LyraVoid/FolkPatch",
             ),
         )
     }

@@ -789,6 +789,7 @@
     <string name="about_role_author">作者</string>
     <string name="about_role_contributor">鸣谢贡献者</string>
     <string name="about_role_project">项目</string>
+    <string name="about_role_upstream">开源鸣谢</string>
     <string name="about_role_feature">核心特性</string>
     <string name="about_role_community">社区</string>
     <string name="about_role_license">开源协议</string>
@@ -800,6 +801,10 @@
     <string name="about_bubble_github_desc">WolfLineage/KernelSU 源码仓库</string>
     <string name="about_bubble_telegram_desc">加入 YuSU 官方社区频道</string>
     <string name="about_bubble_gpl_desc">GNU 通用公共许可证 v3.0</string>
+    <string name="about_bubble_ksu_desc">KernelSU 官方上游（tiann/KernelSU）内核级 Root 架构</string>
+    <string name="about_bubble_finasu_desc">FinaSU（LyraVoid/FinaSU）GPL-3.0 主题商店与界面美化引擎</string>
+    <string name="about_bubble_folkpatch_desc">FolkPatch（LyraVoid/FolkPatch）GPL-3.0 .fpt 主题包与壁纸规范</string>
+    <string name="about_bubble_resusfs_desc">ReSuSFS（ahmed-alnassif/ReSuSFS）GPL-3.0 SuSFS 配置与隐藏引擎</string>
     <string name="about_bubble_kernel">内核</string>
     <string name="about_bubble_kernel_desc">GKI 与 LKM 内核级 Root 架构</string>
     <string name="about_bubble_modules">模块</string>

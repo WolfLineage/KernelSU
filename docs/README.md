@@ -58,6 +58,7 @@ For information on reporting security vulnerabilities in KernelSU, see [SECURITY
 
 - [KernelSU](https://github.com/tiann/KernelSU): Upstream kernel-based root solution that YuSU is forked from.
 - [FinaSU](https://github.com/LyraVoid/FinaSU) / [FolkPatch](https://github.com/LyraVoid/FolkPatch): Upstream GPL-3.0 theme store and wallpaper engine.
+- [ReSuSFS](https://github.com/ahmed-alnassif/ReSuSFS): Upstream GPL-3.0 SuSFS configuration and hiding rules engine.
 - [Kernel-Assisted Superuser](https://git.zx2c4.com/kernel-assisted-superuser/about/): The KernelSU idea.
 - [Magisk](https://github.com/topjohnwu/Magisk): The powerful root tool.
 - [genuine](https://github.com/brevent/genuine/): APK v2 signature validation.

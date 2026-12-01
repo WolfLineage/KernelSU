@@ -795,6 +795,7 @@
     <string name="about_role_author">Author</string>
     <string name="about_role_contributor">Special Thanks</string>
     <string name="about_role_project">Project</string>
+    <string name="about_role_upstream">Open Source Credit</string>
     <string name="about_role_feature">Core Feature</string>
     <string name="about_role_community">Community</string>
     <string name="about_role_license">License</string>
@@ -806,6 +807,10 @@
     <string name="about_bubble_github_desc">WolfLineage/KernelSU source repository</string>
     <string name="about_bubble_telegram_desc">Join the YuSU community channel</string>
     <string name="about_bubble_gpl_desc">GNU General Public License v3.0</string>
+    <string name="about_bubble_ksu_desc">Upstream KernelSU (tiann/KernelSU) kernel root foundation</string>
+    <string name="about_bubble_finasu_desc">Upstream FinaSU (LyraVoid/FinaSU) GPL-3.0 theme store &amp; UI engine</string>
+    <string name="about_bubble_folkpatch_desc">Upstream FolkPatch (LyraVoid/FolkPatch) GPL-3.0 .fpt theme &amp; wallpaper spec</string>
+    <string name="about_bubble_resusfs_desc">Upstream ReSuSFS (ahmed-alnassif/ReSuSFS) GPL-3.0 SuSFS config &amp; hiding engine</string>
     <string name="about_bubble_kernel">Kernel</string>
     <string name="about_bubble_kernel_desc">GKI &amp; LKM kernel root architecture</string>
     <string name="about_bubble_modules">Modules</string>
