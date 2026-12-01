@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vorthas.yusu.ui.theme.LocalThemePreview
 import kotlinx.coroutines.Dispatchers
@@ -54,11 +55,13 @@ fun NavBarIcon(
     modifier: Modifier = Modifier,
     tint: Color = LocalContentColor.current,
     fallbackVector: ImageVector = if (isSelected) destination.selectedIcon else destination.unselectedIcon,
+    customIconSize: Dp = 24.dp,
 ) {
     val customUri = rememberCustomNavIconUri(destination)
     if (customUri != null) {
-        val bitmap by produceState<Bitmap?>(initialValue = null, customUri) {
-            value = withContext(Dispatchers.IO) {
+        val cached = remember(customUri) { BottomBarIconConfig.getCachedBitmap(customUri) }
+        val bitmap by produceState<Bitmap?>(initialValue = cached, customUri) {
+            value = BottomBarIconConfig.getCachedBitmap(customUri) ?: withContext(Dispatchers.IO) {
                 BottomBarIconConfig.loadIconBitmap(customUri)
             }
         }
@@ -67,7 +70,7 @@ fun NavBarIcon(
             Image(
                 bitmap = loaded.asImageBitmap(),
                 contentDescription = stringResource(destination.label),
-                modifier = modifier.size(24.dp),
+                modifier = modifier.size(customIconSize),
                 contentScale = ContentScale.Fit,
             )
             return

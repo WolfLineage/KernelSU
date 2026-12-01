@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Custom icon overrides for the bottom navigation destinations.
@@ -32,12 +33,18 @@ object BottomBarIconConfig {
 
     private val prefs get() = ksuApp.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    private val bitmapCache = ConcurrentHashMap<String, Bitmap>()
+
     private val _revision = MutableStateFlow(0)
     val revision: StateFlow<Int> = _revision.asStateFlow()
 
     fun notifyChanged() {
+        bitmapCache.clear()
         _revision.value++
     }
+
+    fun getCachedBitmap(uriString: String?): Bitmap? =
+        if (uriString.isNullOrEmpty()) null else bitmapCache[uriString]
 
     var isEnabled: Boolean
         get() = prefs.getBoolean(ENABLED_KEY, false)
@@ -68,6 +75,9 @@ object BottomBarIconConfig {
      */
     fun loadIconBitmap(uriString: String?, targetSize: Int = ICON_SIZE): Bitmap? {
         if (uriString.isNullOrEmpty()) return null
+        if (targetSize == ICON_SIZE) {
+            bitmapCache[uriString]?.let { return it }
+        }
         val uri = Uri.parse(uriString)
         val resolver = ksuApp.contentResolver
         return try {
@@ -83,7 +93,11 @@ object BottomBarIconConfig {
             val decoded = resolver.openInputStream(uri)
                 ?.use { BitmapFactory.decodeStream(it, null, options) }
                 ?: return null
-            centerCropSquare(decoded, targetSize)
+            val result = centerCropSquare(decoded, targetSize)
+            if (targetSize == ICON_SIZE) {
+                bitmapCache[uriString] = result
+            }
+            result
         } catch (_: Throwable) {
             null
         }

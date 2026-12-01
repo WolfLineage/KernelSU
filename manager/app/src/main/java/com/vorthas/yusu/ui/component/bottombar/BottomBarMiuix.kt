@@ -5,14 +5,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Folder
@@ -104,8 +103,12 @@ fun BottomBarMiuix(
                             val page = visibleItem.page
                             val destination = visibleItem.destination
                             val selected = mainState.selectedPage == page
-                            val badge = navigationBadgeFor(page, navigationBadge)
                             val hasCustomIcon = rememberCustomNavIconUri(destination) != null
+                            val badge = navigationBadgeFor(
+                                index = page,
+                                state = navigationBadge,
+                                modifier = if (hasCustomIcon) Modifier.offset(x = 6.dp, y = (-2).dp) else Modifier,
+                            )
                             if (hasCustomIcon) {
                                 Box(
                                     modifier = Modifier
@@ -132,6 +135,7 @@ fun BottomBarMiuix(
                                                 MiuixTheme.colorScheme.onSurfaceVariantSummary
                                             },
                                             fallbackVector = item.icon,
+                                            customIconSize = 32.dp,
                                         )
                                     }
                                     if (badge != null) {
@@ -193,13 +197,20 @@ fun BottomBarMiuix(
                 ) {
                     // Icon and label take LocalContentColor so the FloatingBottomBar backdrop copy
                     // can recolor them to the accent tone inside the indicator pill.
-                    val badge = navigationBadgeFor(page, navigationBadge, floating = true)
+                    val hasCustomIcon = rememberCustomNavIconUri(destination) != null
+                    val badge = navigationBadgeFor(
+                        index = page,
+                        state = navigationBadge,
+                        floating = true,
+                        modifier = if (hasCustomIcon) Modifier.offset(x = 8.dp, y = (-2).dp) else Modifier,
+                    )
                     val icon: @Composable () -> Unit = {
                         NavBarIcon(
                             destination = destination,
                             isSelected = selected,
                             tint = MiuixLocalContentColor.current,
                             fallbackVector = item.icon,
+                            customIconSize = 32.dp,
                         )
                     }
                     if (badge != null) {
@@ -207,7 +218,6 @@ fun BottomBarMiuix(
                     } else {
                         icon()
                     }
-                    Spacer(Modifier.width(12.dp))
                 }
             }
         }
@@ -249,12 +259,13 @@ internal fun navigationBadgeFor(
     index: Int,
     state: NavigationBadgeState,
     floating: Boolean = false,
+    modifier: Modifier = Modifier,
 ): (@Composable () -> Unit)? {
     val badge = badgeFor(index, state) ?: return null
     return when (badge.tone) {
         BadgeTone.Alert -> {
             {
-                Badge {
+                Badge(modifier = modifier) {
                     Text(badge.count.toString())
                 }
             }
@@ -263,6 +274,7 @@ internal fun navigationBadgeFor(
         BadgeTone.Accent -> {
             {
                 Badge(
+                    modifier = modifier,
                     containerColor = if (floating) MiuixTheme.colorScheme.primaryContainer else MiuixTheme.colorScheme.primary,
                     contentColor = if (floating) MiuixTheme.colorScheme.onPrimaryContainer else MiuixTheme.colorScheme.onPrimary,
                 ) {

@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -47,6 +48,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -137,6 +139,7 @@ import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 import com.vorthas.yusu.wallpaper.LocalWallpaperPage
 import com.vorthas.yusu.wallpaper.ThemeLanguage
 import com.vorthas.yusu.wallpaper.WallpaperBackgroundLayer
+import com.vorthas.yusu.wallpaper.isVideoWallpaperActive
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -376,6 +379,34 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    val wallpaperActive = LocalFolkWallpaperTokens.current != null
+                    val videoWallpaperActive = isVideoWallpaperActive()
+                    val fallbackSurface = when (uiMode) {
+                        UiMode.Material -> MaterialTheme.colorScheme.surfaceContainer
+                        UiMode.Miuix -> MiuixTheme.colorScheme.surface
+                    }
+                    val mainEntryHost: @Composable (Route) -> Unit = { key ->
+                        if (wallpaperActive && videoWallpaperActive) {
+                            val isTop = navigator.current() == key
+                            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (isTop) 1f else 0f }) {
+                                mainScreenEntry()
+                            }
+                        } else {
+                            mainScreenEntry()
+                        }
+                    }
+                    val secondaryEntryHost: @Composable (Route, @Composable () -> Unit) -> Unit = { key, body ->
+                        NavEntryBackdrop(
+                            route = key,
+                            fallbackPage = wallpaperPage,
+                            wallpaperActive = wallpaperActive,
+                            videoWallpaperActive = videoWallpaperActive,
+                            isTop = navigator.current() == key,
+                            fallbackColor = fallbackSurface,
+                            content = body,
+                        )
+                    }
+
                     val navDisplay = @Composable {
                         NavDisplay(
                             backStack = navigator.backStack,
@@ -393,70 +424,83 @@ class MainActivity : ComponentActivity() {
                                     else -> navigator.pop()
                                 }
                             }) {
-                            entry<Route.Main>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
-                            entry<Route.About>(swipeDismiss = swipeDismiss) { AboutScreen() }
-                            entry<Route.Sulog>(swipeDismiss = swipeDismiss) { SulogScreen() }
-                            entry<Route.Susfs>(swipeDismiss = swipeDismiss) { SusfsScreen() }
-                            entry<Route.ColorPalette>(swipeDismiss = swipeDismiss) { ColorPaletteScreen() }
-                            entry<Route.ThemeStore>(swipeDismiss = swipeDismiss) { ThemeStoreScreen() }
-                            entry<Route.MyThemes>(swipeDismiss = swipeDismiss) { MyThemesScreen() }
-                            entry<Route.Wallpaper>(swipeDismiss = swipeDismiss) { WallpaperScreen() }
-                            entry<Route.WallpaperGallery>(swipeDismiss = swipeDismiss) { WallpaperGalleryScreen() }
-                            entry<Route.AppProfileTemplate>(swipeDismiss = swipeDismiss) { AppProfileTemplateScreen() }
-                            entry<Route.TemplateEditor>(swipeDismiss = swipeDismiss) { key -> TemplateEditorScreen(key.template, key.readOnly) }
-                            entry<Route.AppProfile>(swipeDismiss = swipeDismiss) { key -> AppProfileScreen(key.uid) }
-                            entry<Route.ModuleRepo>(swipeDismiss = swipeDismiss) { ModuleRepoScreen() }
-                            entry<Route.ModuleRepoDetail>(swipeDismiss = swipeDismiss) { key -> ModuleRepoDetailScreen(key.module) }
-                            entry<Route.Install>(swipeDismiss = swipeDismiss) { InstallScreen() }
+                            entry<Route.Main>(swipeDismiss = swipeDismiss) { mainEntryHost(Route.Main) }
+                            entry<Route.About>(swipeDismiss = swipeDismiss) { secondaryEntryHost(Route.About) { AboutScreen() } }
+                            entry<Route.Sulog>(swipeDismiss = swipeDismiss) { secondaryEntryHost(Route.Sulog) { SulogScreen() } }
+                            entry<Route.Susfs>(swipeDismiss = swipeDismiss) { secondaryEntryHost(Route.Susfs) { SusfsScreen() } }
+                            entry<Route.ColorPalette>(swipeDismiss = swipeDismiss) { secondaryEntryHost(Route.ColorPalette) { ColorPaletteScreen() } }
+                            entry<Route.ThemeStore>(swipeDismiss = swipeDismiss) { secondaryEntryHost(Route.ThemeStore) { ThemeStoreScreen() } }
+                            entry<Route.MyThemes>(swipeDismiss = swipeDismiss) { secondaryEntryHost(Route.MyThemes) { MyThemesScreen() } }
+                            entry<Route.Wallpaper>(swipeDismiss = swipeDismiss) { secondaryEntryHost(Route.Wallpaper) { WallpaperScreen() } }
+                            entry<Route.WallpaperGallery>(swipeDismiss = swipeDismiss) { secondaryEntryHost(Route.WallpaperGallery) { WallpaperGalleryScreen() } }
+                            entry<Route.AppProfileTemplate>(swipeDismiss = swipeDismiss) { secondaryEntryHost(Route.AppProfileTemplate) { AppProfileTemplateScreen() } }
+                            entry<Route.TemplateEditor>(swipeDismiss = swipeDismiss) { key -> secondaryEntryHost(key) { TemplateEditorScreen(key.template, key.readOnly) } }
+                            entry<Route.AppProfile>(swipeDismiss = swipeDismiss) { key -> secondaryEntryHost(key) { AppProfileScreen(key.uid) } }
+                            entry<Route.ModuleRepo>(swipeDismiss = swipeDismiss) { secondaryEntryHost(Route.ModuleRepo) { ModuleRepoScreen() } }
+                            entry<Route.ModuleRepoDetail>(swipeDismiss = swipeDismiss) { key -> secondaryEntryHost(key) { ModuleRepoDetailScreen(key.module) } }
+                            entry<Route.Install>(swipeDismiss = swipeDismiss) { secondaryEntryHost(Route.Install) { InstallScreen() } }
                             entry<Route.Flash>(swipeDismiss = if (flashBackEnabled) swipeDismiss else NavSwipeDirection.None) { key ->
-                                FlashScreen(
-                                    key.flashIt,
-                                    onBackEnabledChange = { enabled ->
-                                        if (navigator.current() == key) flashBackEnabled = enabled
-                                    },
-                                )
+                                secondaryEntryHost(key) {
+                                    FlashScreen(
+                                        key.flashIt,
+                                        onBackEnabledChange = { enabled ->
+                                            if (navigator.current() == key) flashBackEnabled = enabled
+                                        },
+                                    )
+                                }
                             }
                             entry<Route.ExecuteModuleAction>(swipeDismiss = swipeDismiss) { key ->
-                                ExecuteModuleActionScreen(
-                                    key.moduleId,
-                                    key.fromShortcut
-                                )
+                                secondaryEntryHost(key) {
+                                    ExecuteModuleActionScreen(
+                                        key.moduleId,
+                                        key.fromShortcut
+                                    )
+                                }
                             }
                             entry<Route.ScriptRun>(swipeDismiss = scriptRunSwipeDismiss) { key ->
-                                ScriptRunScreen(
-                                    key.arg,
-                                    onBackEnabledChange = { enabled ->
-                                        if (navigator.current() == key) scriptRunBackEnabled = enabled
-                                    },
-                                )
+                                secondaryEntryHost(key) {
+                                    ScriptRunScreen(
+                                        key.arg,
+                                        onBackEnabledChange = { enabled ->
+                                            if (navigator.current() == key) scriptRunBackEnabled = enabled
+                                        },
+                                    )
+                                }
                             }
                             entry<Route.FileManager>(swipeDismiss = swipeDismiss) { key ->
-                                if (uiState.enableFileManager) {
-                                    FileManagerScreen(initialPath = key.initialPath, requestId = key.requestId)
-                                } else {
-                                    DisabledFeaturePage()
+                                secondaryEntryHost(key) {
+                                    if (uiState.enableFileManager) {
+                                        FileManagerScreen(initialPath = key.initialPath, requestId = key.requestId)
+                                    } else {
+                                        DisabledFeaturePage()
+                                    }
                                 }
                             }
                             entry<Route.Terminal>(swipeDismiss = swipeDismiss) { key ->
-                                if (uiState.enableTerminal) TerminalPage(key.path) else DisabledFeaturePage()
-                            }
-                            entry<Route.TextEditor>(swipeDismiss = swipeDismiss) { key ->
-                                if (uiState.enableFileManager) {
-                                    TextEditorPage(key.path, key.openAs, key.displayName)
-                                } else {
-                                    DisabledFeaturePage()
+                                secondaryEntryHost(key) {
+                                    if (uiState.enableTerminal) TerminalPage(key.path) else DisabledFeaturePage()
                                 }
                             }
-                            entry<Route.Home>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
-                            entry<Route.SuperUser>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
-                            entry<Route.Module>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
-                            entry<Route.Settings>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
+                            entry<Route.TextEditor>(swipeDismiss = swipeDismiss) { key ->
+                                secondaryEntryHost(key) {
+                                    if (uiState.enableFileManager) {
+                                        TextEditorPage(key.path, key.openAs, key.displayName)
+                                    } else {
+                                        DisabledFeaturePage()
+                                    }
+                                }
+                            }
+                            entry<Route.Home>(swipeDismiss = swipeDismiss) { mainEntryHost(Route.Home) }
+                            entry<Route.SuperUser>(swipeDismiss = swipeDismiss) { mainEntryHost(Route.SuperUser) }
+                            entry<Route.Module>(swipeDismiss = swipeDismiss) { mainEntryHost(Route.Module) }
+                            entry<Route.Settings>(swipeDismiss = swipeDismiss) { mainEntryHost(Route.Settings) }
                         }
                     }
 
-                    val wallpaperActive = LocalFolkWallpaperTokens.current != null
                     Box(modifier = Modifier.fillMaxSize()) {
-                        WallpaperBackgroundLayer()
+                        if (wallpaperActive && videoWallpaperActive) {
+                            WallpaperBackgroundLayer()
+                        }
                         when (uiMode) {
                             UiMode.Material -> androidx.compose.material3.Scaffold(
                                 containerColor = if (wallpaperActive) {
@@ -592,6 +636,8 @@ fun MainScreen(
         NavigationBadgeState()
     }
     val uiMode = LocalUiMode.current
+    val wallpaperActive = LocalFolkWallpaperTokens.current != null
+    val videoWallpaperActive = isVideoWallpaperActive()
     val surfaceColor = when (uiMode) {
         UiMode.Material -> MaterialTheme.colorScheme.surface // Blur is not used in Material, this is just a placeholder
         UiMode.Miuix -> MiuixTheme.colorScheme.surface
@@ -599,7 +645,9 @@ fun MainScreen(
     val blurBackdrop = rememberBlurBackdrop(enableBlur)
 
     val backdrop = rememberLayerBackdrop {
-        drawRect(surfaceColor)
+        if (!wallpaperActive) {
+            drawRect(surfaceColor)
+        }
         drawContent()
     }
 
@@ -626,15 +674,28 @@ fun MainScreen(
     ) {
         val contentReady = rememberContentReady()
         val pagerContent = @Composable { bottomInnerPadding: Dp ->
-            Box(modifier = if (blurBackdrop != null) Modifier.layerBackdrop(blurBackdrop) else Modifier) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (blurBackdrop != null) Modifier.layerBackdrop(blurBackdrop) else Modifier)
+                    .then(
+                        if (!useNavigationRail && enableFloatingBottomBar && enableFloatingBottomBarBlur) {
+                            Modifier.layerBackdrop(backdrop)
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                if (!useNavigationRail && wallpaperActive && !videoWallpaperActive) {
+                    WallpaperBackgroundLayer()
+                }
                 HorizontalPager(
                     modifier = Modifier
                         .pagerGestureOverride(
                             pagerState = mainPagerState.pagerState,
                             mode = pagerMode,
                             enabled = userScrollEnabled,
-                        )
-                        .then(if (enableFloatingBottomBar && enableFloatingBottomBarBlur) Modifier.layerBackdrop(backdrop) else Modifier),
+                        ),
                     state = mainPagerState.pagerState,
                     beyondViewportPageCount = if (contentReady) 3 else 0,
                     overscrollEffect = null,
@@ -697,7 +758,6 @@ fun MainScreen(
             }
         }
 
-        val wallpaperActive = LocalFolkWallpaperTokens.current != null
         val materialContainerColor = if (wallpaperActive) {
             Color.Transparent
         } else {
@@ -716,37 +776,46 @@ fun MainScreen(
             // Shared with page-level BlurredBar: skip the costly blur shader while the
             // rail morphs, without disabling the rail's expand/collapse itself.
             val railAnimating = remember { mutableStateOf(false) }
-            CompositionLocalProvider(LocalRailAnimating provides railAnimating) {
-                when (uiMode) {
-                UiMode.Material -> androidx.compose.material3.Scaffold(
-                    containerColor = materialContainerColor
-                ) {
-                    Row {
-                        SideRail(navigationBadge, enableFileManager, enableTerminal)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .consumeWindowInsets(startInsets)
-                        ) {
-                            pagerContent(navBarBottomPadding)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (!videoWallpaperActive) Modifier.background(surfaceColor) else Modifier),
+            ) {
+                if (wallpaperActive && !videoWallpaperActive) {
+                    WallpaperBackgroundLayer()
+                }
+                CompositionLocalProvider(LocalRailAnimating provides railAnimating) {
+                    when (uiMode) {
+                    UiMode.Material -> androidx.compose.material3.Scaffold(
+                        containerColor = materialContainerColor
+                    ) {
+                        Row {
+                            SideRail(navigationBadge, enableFileManager, enableTerminal)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .consumeWindowInsets(startInsets)
+                            ) {
+                                pagerContent(navBarBottomPadding)
+                            }
                         }
                     }
-                }
 
-                UiMode.Miuix -> Scaffold(containerColor = miuixContainerColor) { _ ->
-                    Row {
-                        SideRail(navigationBadge, enableFileManager, enableTerminal)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .consumeWindowInsets(startInsets)
-                        ) {
-                            pagerContent(navBarBottomPadding)
+                    UiMode.Miuix -> Scaffold(containerColor = miuixContainerColor) { _ ->
+                        Row {
+                            SideRail(navigationBadge, enableFileManager, enableTerminal)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .consumeWindowInsets(startInsets)
+                            ) {
+                                pagerContent(navBarBottomPadding)
+                            }
                         }
                     }
                 }
+                } // CompositionLocalProvider(LocalRailAnimating)
             }
-            } // CompositionLocalProvider(LocalRailAnimating)
         } else {
             val bottomBar = @Composable {
                 Box(
@@ -763,25 +832,68 @@ fun MainScreen(
                 }
             }
 
-            when (uiMode) {
-                UiMode.Material -> androidx.compose.material3.Scaffold(
-                    bottomBar = bottomBar,
-                    containerColor = materialContainerColor
-                ) { innerPadding ->
-                    pagerContent(innerPadding.calculateBottomPadding())
-                }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (!videoWallpaperActive) Modifier.background(surfaceColor) else Modifier),
+            ) {
+                when (uiMode) {
+                    UiMode.Material -> androidx.compose.material3.Scaffold(
+                        bottomBar = bottomBar,
+                        containerColor = materialContainerColor
+                    ) { innerPadding ->
+                        pagerContent(innerPadding.calculateBottomPadding())
+                    }
 
-                UiMode.Miuix -> Scaffold(
-                    bottomBar = bottomBar,
-                    containerColor = miuixContainerColor
-                ) { innerPadding ->
-                    pagerContent(innerPadding.calculateBottomPadding())
+                    UiMode.Miuix -> Scaffold(
+                        bottomBar = bottomBar,
+                        containerColor = miuixContainerColor
+                    ) { innerPadding ->
+                        pagerContent(innerPadding.calculateBottomPadding())
+                    }
                 }
             }
         }
     }
 }
 
+
+@Composable
+private fun NavEntryBackdrop(
+    route: Route,
+    fallbackPage: Int,
+    wallpaperActive: Boolean,
+    videoWallpaperActive: Boolean,
+    isTop: Boolean,
+    fallbackColor: Color,
+    content: @Composable () -> Unit,
+) {
+    if (!wallpaperActive) {
+        content()
+        return
+    }
+    if (videoWallpaperActive) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = if (isTop) 1f else 0f },
+        ) {
+            content()
+        }
+        return
+    }
+    val entryPage = wallpaperPageFor(listOf(route), fallbackPage)
+    CompositionLocalProvider(LocalWallpaperPage provides entryPage) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(fallbackColor),
+        ) {
+            WallpaperBackgroundLayer()
+            content()
+        }
+    }
+}
 
 @Composable
 private fun DisabledFeaturePage() {

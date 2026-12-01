@@ -72,6 +72,7 @@ import com.vorthas.yusu.wallpaper.LocalWallpaperPage
 import com.vorthas.yusu.wallpaper.ThemePart
 import com.vorthas.yusu.wallpaper.ThemeSelection
 import com.vorthas.yusu.wallpaper.WallpaperBackgroundLayer
+import com.vorthas.yusu.wallpaper.isVideoWallpaperActive
 import java.io.File
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -214,9 +215,12 @@ private fun ThemePreviewContent(snapshot: ThemePreviewSnapshot, onBack: () -> Un
                 UiMode.Material -> MaterialTheme.colorScheme.surface
                 UiMode.Miuix -> MiuixTheme.colorScheme.surface
             }
+            val wallpaperActive = LocalFolkWallpaperTokens.current != null
             val blurBackdrop = rememberBlurBackdrop(enableBlur)
             val backdrop = rememberLayerBackdrop {
-                drawRect(surfaceColor)
+                if (!wallpaperActive) {
+                    drawRect(surfaceColor)
+                }
                 drawContent()
             }
 
@@ -227,8 +231,11 @@ private fun ThemePreviewContent(snapshot: ThemePreviewSnapshot, onBack: () -> Un
                 LocalMainPagerState provides mainPagerState,
                 LocalNavigator provides navigator,
             ) {
+                val videoWallpaperActive = isVideoWallpaperActive()
                 Box(Modifier.fillMaxSize()) {
-                    WallpaperBackgroundLayer()
+                    if (wallpaperActive && videoWallpaperActive) {
+                        WallpaperBackgroundLayer()
+                    }
                     Scaffold(
                         bottomBar = {
                             Box(modifier = Modifier.fillMaxWidth()) {
@@ -242,7 +249,7 @@ private fun ThemePreviewContent(snapshot: ThemePreviewSnapshot, onBack: () -> Un
                                 )
                             }
                         },
-                        containerColor = if (LocalFolkWallpaperTokens.current != null) {
+                        containerColor = if (wallpaperActive) {
                             Color.Transparent
                         } else if (uiMode == UiMode.Miuix) {
                             MiuixTheme.colorScheme.surface
@@ -262,6 +269,9 @@ private fun ThemePreviewContent(snapshot: ThemePreviewSnapshot, onBack: () -> Un
                                     },
                                 ),
                         ) {
+                            if (wallpaperActive && !videoWallpaperActive) {
+                                WallpaperBackgroundLayer()
+                            }
                             HorizontalPager(
                                 state = pagerState,
                                 beyondViewportPageCount = 1,

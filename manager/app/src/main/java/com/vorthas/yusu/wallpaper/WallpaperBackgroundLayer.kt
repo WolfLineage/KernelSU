@@ -4,6 +4,7 @@
 package com.vorthas.yusu.wallpaper
 
 import android.net.Uri
+import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -34,6 +35,28 @@ import com.vorthas.yusu.ui.theme.isInDarkTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+
+private val wallpaperBitmapCache = LruCache<String, ImageBitmap>(6)
+
+/**
+ * Whether the active wallpaper layer is currently rendering a video background rather than a
+ * static or animated image. Used by navigation containers to avoid mounting duplicate video views.
+ */
+@Composable
+fun isVideoWallpaperActive(): Boolean {
+    val snapshot = LocalThemePreview.current
+    val preview = snapshot?.wallpapers?.getOrNull(LocalWallpaperPage.current)
+    val previewVideo = snapshot?.videoBackground
+    if (snapshot != null && preview == null && previewVideo == null) return false
+    if (snapshot == null && !WallpaperConfig.enabled) return false
+    val media = VisualMediaConfig
+    val video = previewVideo ?: if (preview == null) {
+        media.file(LocalContext.current, true)
+    } else {
+        null
+    }
+    return (previewVideo != null || preview == null && media.videoEnabled) && video != null
+}
 
 /**
  * Paints the active wallpaper as the bottom-most layer, with an optional blur and black scrim.
@@ -76,12 +99,24 @@ fun WallpaperBackgroundLayer(modifier: Modifier = Modifier) {
     // Key on the whole URI (it carries the ?t= revision), not the query-less path: replacing a
     // wallpaper with another file of the same name and format must re-decode instead of keeping
     // the old frame next to freshly derived brightness/seed colours.
-    val image by produceState<ImageBitmap?>(initialValue = null, uri, animatedFile) {
-        value = if (animatedFile != null) {
-            null
+    val cachedImage = remember(uri, animatedFile) {
+        if (animatedFile == null) wallpaperBitmapCache[uri] else null
+    }
+    val image by produceState<ImageBitmap?>(initialValue = cachedImage, uri, animatedFile) {
+        if (animatedFile != null) {
+            value = null
         } else {
-            withContext(Dispatchers.IO) {
-                path?.let { WallpaperManager.decodeSampled(File(it), 2560)?.asImageBitmap() }
+            val hit = wallpaperBitmapCache[uri]
+            if (hit != null) {
+                value = hit
+            } else {
+                val decoded = withContext(Dispatchers.IO) {
+                    path?.let { WallpaperManager.decodeSampled(File(it), 2560)?.asImageBitmap() }
+                }
+                if (decoded != null) {
+                    wallpaperBitmapCache.put(uri, decoded)
+                }
+                value = decoded
             }
         }
     }
