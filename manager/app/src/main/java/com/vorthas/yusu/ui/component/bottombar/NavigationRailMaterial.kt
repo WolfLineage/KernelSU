@@ -11,15 +11,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuOpen
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,13 +26,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import com.vorthas.yusu.Natives
 import com.vorthas.yusu.R
 import com.vorthas.yusu.data.repository.SettingsRepositoryImpl
+import com.vorthas.yusu.media.MediaFeedback
 import com.vorthas.yusu.ui.LocalMainPagerState
+import com.vorthas.yusu.ui.component.material.ChromeEdge
+import com.vorthas.yusu.ui.component.material.WallpaperChromeZone
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
+import kotlinx.coroutines.launch
 
 @Composable
 fun NavigationRailMaterial(
@@ -53,8 +50,8 @@ fun NavigationRailMaterial(
     if (!fullFeatured) return
 
     val mainPagerState = LocalMainPagerState.current
-
     val items = visibleDestinations(enableFileManager, enableTerminal)
+    val wallpaperTokens = LocalFolkWallpaperTokens.current
 
     val settingsRepo = remember { SettingsRepositoryImpl() }
     val state = rememberWideNavigationRailState(
@@ -71,56 +68,67 @@ fun NavigationRailMaterial(
             state.targetValue == WideNavigationRailValue.Expanded
     }
 
-    WideNavigationRail(
-        modifier = modifier.fillMaxHeight(),
-        state = state,
-        colors = WideNavigationRailDefaults.colors().copy(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-        windowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(
-            WindowInsetsSides.Start + WindowInsetsSides.Vertical
-        ),
-        contentPadding = PaddingValues(vertical = 20.dp),
-        header = {
-            IconButton(
-                modifier = Modifier.padding(start = 24.dp),
-                onClick = {
-                    scope.launch {
-                        if (expanded) state.collapse() else state.expand()
-                    }
+    WallpaperChromeZone(
+        edge = ChromeEdge.Start,
+        modifier = modifier,
+        material = wallpaperTokens?.chrome,
+    ) {
+        WideNavigationRail(
+            modifier = Modifier.fillMaxHeight(),
+            state = state,
+            colors = WideNavigationRailDefaults.colors().copy(
+                containerColor = if (wallpaperTokens != null) {
+                    Color.Transparent
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
                 },
-            ) {
-                Icon(
-                    if (expanded) Icons.AutoMirrored.Filled.MenuOpen else Icons.Filled.Menu,
-                    contentDescription = stringResource(
-                        if (expanded) R.string.nav_rail_collapse else R.string.nav_rail_expand
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+            windowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(
+                WindowInsetsSides.Start + WindowInsetsSides.Vertical
+            ),
+            contentPadding = PaddingValues(vertical = 20.dp),
+            header = {
+                IconButton(
+                    modifier = Modifier.padding(start = 24.dp),
+                    onClick = {
+                        scope.launch {
+                            if (expanded) state.collapse() else state.expand()
+                        }
+                    },
+                ) {
+                    Icon(
+                        if (expanded) Icons.AutoMirrored.Filled.MenuOpen else Icons.Filled.Menu,
+                        contentDescription = stringResource(
+                            if (expanded) R.string.nav_rail_collapse else R.string.nav_rail_expand
+                        )
                     )
+                }
+            },
+        ) {
+            items.forEach { item ->
+                val page = item.page
+                val destination = item.destination
+                val selected = mainPagerState.selectedPage == page
+                WideNavigationRailItem(
+                    railExpanded = expanded,
+                    selected = selected,
+                    onClick = {
+                        if (!selected) {
+                            MediaFeedback.navigation()
+                            mainPagerState.animateToPage(page)
+                        }
+                    },
+                    icon = {
+                        NavigationIconWithBadge(
+                            destination = destination,
+                            selected = selected,
+                            badge = badgeFor(page, navigationBadge),
+                        )
+                    },
+                    label = { Text(stringResource(destination.label)) }
                 )
             }
-        },
-    ) {
-        items.forEach { item ->
-            val page = item.page
-            val destination = item.destination
-            val selected = mainPagerState.selectedPage == page
-            WideNavigationRailItem(
-                railExpanded = expanded,
-                selected = selected,
-                onClick = {
-                    if (!selected) {
-                        mainPagerState.animateToPage(page)
-                    }
-                },
-                icon = {
-                    NavigationIconWithBadge(
-                        icon = if (selected) destination.selectedIcon else destination.unselectedIcon,
-                        contentDescription = stringResource(destination.label),
-                        badge = badgeFor(page, navigationBadge),
-                    )
-                },
-                label = { Text(stringResource(destination.label)) }
-            )
         }
     }
 }

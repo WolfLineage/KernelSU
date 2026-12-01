@@ -3,6 +3,7 @@ package com.vorthas.yusu.ui.component.material
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -50,6 +52,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -57,6 +60,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -69,6 +74,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.zIndex
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
+import com.vorthas.yusu.wallpaper.WallpaperSurfaceRole
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -78,19 +85,86 @@ private val SegmentedInnerRadius = 4.dp
 private const val SegmentedSpringStiffness = 800f
 private const val SegmentedSpringDamping = 0.9f
 
+/**
+ * True while a [SegmentedColumn] is drawing one continuous group material behind its rows.
+ */
+private val LocalWallpaperGroupActive = staticCompositionLocalOf { false }
+
+@Composable
+private fun WallpaperGroupBackground(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val tokens = LocalFolkWallpaperTokens.current
+    if (tokens == null) {
+        content()
+        return
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                color = tokens.group.fill,
+                shape = RoundedCornerShape(SegmentedOuterRadius),
+            )
+    ) {
+        CompositionLocalProvider(
+            LocalWallpaperGroupActive provides true,
+            LocalWallpaperMaterialRole provides WallpaperSurfaceRole.Group,
+            LocalWallpaperSupportingColor provides tokens.group.supportingColor,
+        ) {
+            content()
+        }
+    }
+}
+
 @DslMarker
 annotation class SegmentedColumnDsl
 
 @Composable
-private fun defaultSegmentedColors(): ListItemColors = ListItemDefaults.segmentedColors(
-    containerColor = colorScheme.surfaceBright,
-    disabledContainerColor = colorScheme.surfaceBright,
-    supportingContentColor = colorScheme.onSurfaceVariant
-)
+internal fun defaultSegmentedColors(): ListItemColors {
+    val material = LocalFolkWallpaperTokens.current?.group
+    if (material != null) {
+        val inGroup = LocalWallpaperGroupActive.current
+        return ListItemDefaults.segmentedColors(
+            containerColor = if (inGroup) Color.Transparent else material.fill,
+            contentColor = material.contentColor,
+            disabledContainerColor = if (inGroup) Color.Transparent else material.fill,
+            supportingContentColor = material.supportingColor,
+        )
+    }
+    return ListItemDefaults.segmentedColors(
+        containerColor = colorScheme.surfaceBright,
+        disabledContainerColor = colorScheme.surfaceBright,
+        supportingContentColor = colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun selectionRowColors(colors: ListItemColors): ListItemColors {
+    if (LocalFolkWallpaperTokens.current == null) return colors
+    return colors.copy(
+        selectedContainerColor = colors.containerColor,
+        selectedContentColor = colors.contentColor,
+        selectedLeadingContentColor = colors.leadingContentColor,
+        selectedTrailingContentColor = colors.trailingContentColor,
+        selectedOverlineContentColor = colors.overlineContentColor,
+        selectedSupportingContentColor = colors.supportingContentColor,
+    )
+}
 
 @Composable
 private fun defaultSingleSegmentedShape(index: Int, count: Int): ListItemShapes {
     val base = ListItemDefaults.segmentedShapes(index, count)
+    if (LocalFolkWallpaperTokens.current != null) {
+        val shape = RoundedCornerShape(
+            topStart = if (index == 0) SegmentedOuterRadius else 0.dp,
+            topEnd = if (index == 0) SegmentedOuterRadius else 0.dp,
+            bottomStart = if (index == count - 1) SegmentedOuterRadius else 0.dp,
+            bottomEnd = if (index == count - 1) SegmentedOuterRadius else 0.dp,
+        )
+        return base.copy(shape = shape)
+    }
     return if (count == 1) {
         base.copy(shape = MaterialTheme.shapes.large)
     } else {
@@ -116,15 +190,17 @@ fun SegmentedColumn(
                 modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
             )
         }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            content.forEachIndexed { index, itemContent ->
-                CompositionLocalProvider(
-                    LocalListItemShapes provides defaultSingleSegmentedShape(
-                        index = index,
-                        count = if (visibleLen > 0) visibleLen else content.size
-                    ),
-                ) {
-                    itemContent()
+        WallpaperGroupBackground {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                content.forEachIndexed { index, itemContent ->
+                    CompositionLocalProvider(
+                        LocalListItemShapes provides defaultSingleSegmentedShape(
+                            index = index,
+                            count = if (visibleLen > 0) visibleLen else content.size
+                        ),
+                    ) {
+                        itemContent()
+                    }
                 }
             }
         }
@@ -185,69 +261,71 @@ fun SegmentedColumn(
         val firstVisible = entries.indexOfFirst { it.visible }
         val lastVisible = entries.indexOfLast { it.visible }
 
-        Layout(
-            content = {
-                entries.forEachIndexed { index, entry ->
-                    key(entry.key ?: index) {
-                        val isFirst = if (firstVisible == -1) index == 0 else index == firstVisible
-                        val isLast = if (lastVisible == -1) index == entries.lastIndex else index == lastVisible
+        WallpaperGroupBackground {
+            Layout(
+                content = {
+                    entries.forEachIndexed { index, entry ->
+                        key(entry.key ?: index) {
+                            val isFirst = if (firstVisible == -1) index == 0 else index == firstVisible
+                            val isLast = if (lastVisible == -1) index == entries.lastIndex else index == lastVisible
 
-                        val topRadius by animateDpAsState(
-                            if (isFirst) SegmentedOuterRadius else SegmentedInnerRadius,
-                            dpSpring, label = "SegmentedTopRadius"
-                        )
-                        val bottomRadius by animateDpAsState(
-                            if (isLast) SegmentedOuterRadius else SegmentedInnerRadius,
-                            dpSpring, label = "SegmentedBottomRadius"
-                        )
-                        val gap by animateDpAsState(
-                            if (isFirst) 0.dp else ListItemDefaults.SegmentedGap,
-                            dpSpring, label = "SegmentedGap"
-                        )
+                            val topRadius by animateDpAsState(
+                                if (isFirst) SegmentedOuterRadius else SegmentedInnerRadius,
+                                dpSpring, label = "SegmentedTopRadius"
+                            )
+                            val bottomRadius by animateDpAsState(
+                                if (isLast) SegmentedOuterRadius else SegmentedInnerRadius,
+                                dpSpring, label = "SegmentedBottomRadius"
+                            )
+                            val gap by animateDpAsState(
+                                if (isFirst) 0.dp else ListItemDefaults.SegmentedGap,
+                                dpSpring, label = "SegmentedGap"
+                            )
 
-                        val shape = RoundedCornerShape(
-                            topStart = topRadius, topEnd = topRadius,
-                            bottomStart = bottomRadius, bottomEnd = bottomRadius
-                        )
+                            val shape = RoundedCornerShape(
+                                topStart = topRadius, topEnd = topRadius,
+                                bottomStart = bottomRadius, bottomEnd = bottomRadius
+                            )
 
-                        Box(
-                            modifier = Modifier
-                                .zIndex(if (entry.visible) (entries.size - index).toFloat() else -index.toFloat())
-                                .graphicsLayer {
-                                    val progress = progresses[index].value.coerceAtLeast(0f)
-                                    clip = true
-                                    this.shape = object : Shape {
-                                        override fun createOutline(
-                                            size: Size,
-                                            layoutDirection: LayoutDirection,
-                                            density: Density,
-                                        ): Outline = Outline.Rectangle(Rect(0f, 0f, size.width, size.height * progress))
+                            Box(
+                                modifier = Modifier
+                                    .zIndex(if (entry.visible) (entries.size - index).toFloat() else -index.toFloat())
+                                    .graphicsLayer {
+                                        val progress = progresses[index].value.coerceAtLeast(0f)
+                                        clip = true
+                                        this.shape = object : Shape {
+                                            override fun createOutline(
+                                                size: Size,
+                                                layoutDirection: LayoutDirection,
+                                                density: Density,
+                                            ): Outline = Outline.Rectangle(Rect(0f, 0f, size.width, size.height * progress))
+                                        }
+                                        alpha = (progress * 1.5f).coerceIn(0f, 1f)
                                     }
-                                    alpha = (progress * 1.5f).coerceIn(0f, 1f)
-                                }
-                        ) {
-                            CompositionLocalProvider(
-                                LocalListItemShapes provides ListItemDefaults.segmentedShapes(0, 1).copy(shape = shape)
                             ) {
-                                Column(modifier = Modifier.padding(top = gap)) {
-                                    entry.content()
+                                CompositionLocalProvider(
+                                    LocalListItemShapes provides ListItemDefaults.segmentedShapes(0, 1).copy(shape = shape)
+                                ) {
+                                    Column(modifier = Modifier.padding(top = gap)) {
+                                        entry.content()
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-        ) { measurables, constraints ->
-            val placeables = measurables.map { it.measure(constraints) }
-            val positions = IntArray(placeables.size)
-            var y = 0f
-            placeables.forEachIndexed { index, placeable ->
-                positions[index] = y.roundToInt()
-                y += placeable.height * progresses[index].value.coerceAtLeast(0f)
-            }
-            layout(constraints.maxWidth, y.roundToInt().coerceAtLeast(0)) {
+            ) { measurables, constraints ->
+                val placeables = measurables.map { it.measure(constraints) }
+                val positions = IntArray(placeables.size)
+                var y = 0f
                 placeables.forEachIndexed { index, placeable ->
-                    placeable.placeRelative(0, positions[index])
+                    positions[index] = y.roundToInt()
+                    y += placeable.height * progresses[index].value.coerceAtLeast(0f)
+                }
+                layout(constraints.maxWidth, y.roundToInt().coerceAtLeast(0)) {
+                    placeables.forEachIndexed { index, placeable ->
+                        placeable.placeRelative(0, positions[index])
+                    }
                 }
             }
         }
@@ -260,10 +338,25 @@ fun SegmentedItem(
     count: Int,
     content: @Composable () -> Unit,
 ) {
+    val wallpaper = LocalFolkWallpaperTokens.current != null
     CompositionLocalProvider(
         LocalListItemShapes provides defaultSingleSegmentedShape(index, count),
     ) {
-        content()
+        if (!wallpaper) {
+            content()
+        } else {
+            val gapPx = with(LocalDensity.current) { ListItemDefaults.SegmentedGap.roundToPx() }
+            Box(
+                modifier = Modifier.layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, (placeable.height - gapPx).coerceAtLeast(0)) {
+                        placeable.placeRelative(0, 0)
+                    }
+                }
+            ) {
+                content()
+            }
+        }
     }
 }
 
@@ -273,6 +366,18 @@ fun SegmentedItemContainer(
     content: @Composable () -> Unit,
 ) {
     val shapes = LocalListItemShapes.current ?: ListItemDefaults.segmentedShapes(0, 1)
+    if (LocalFolkWallpaperTokens.current != null) {
+        FolkWallpaperSurface(
+            role = WallpaperSurfaceRole.Group,
+            shape = shapes.shape,
+            modifier = modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                content()
+            }
+        }
+        return
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = colorScheme.surfaceBright,
@@ -510,7 +615,7 @@ fun SegmentedRadioItem(
             onClick()
         },
         enabled = enabled,
-        colors = colors,
+        colors = selectionRowColors(colors),
         headlineContent = { Text(title) },
         leadingContent = {
             RadioButton(
@@ -542,7 +647,7 @@ fun SegmentedCheckboxItem(
             onCheckedChange(it)
         },
         enabled = enabled,
-        colors = colors,
+        colors = selectionRowColors(colors),
         interactionSource = interactionSource,
         headlineContent = { Text(title) },
         leadingContent = {

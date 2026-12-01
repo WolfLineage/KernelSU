@@ -49,6 +49,9 @@ data class AppSettings(
     val keyColor: Int,
     val paletteStyle: PaletteStyle,
     val colorSpec: ColorSpec.SpecVersion,
+    val useSystemDynamicColor: Boolean = false,
+    val colorGenerationMode: String = "custom",
+    val contrastLevel: Double = 0.0,
 )
 
 val PaletteStyle.supportsSpec2025: Boolean
@@ -95,8 +98,21 @@ object ThemeController {
         } catch (_: Exception) {
             ColorSpec.SpecVersion.SPEC_2025
         }
+        val contrastLevel = when (repo.colorContrast) {
+            "MEDIUM" -> 0.5
+            "HIGH" -> 1.0
+            else -> 0.0
+        }
 
-        return AppSettings(colorMode, keyColor, paletteStyle, colorSpec)
+        return AppSettings(
+            colorMode = colorMode,
+            keyColor = keyColor,
+            paletteStyle = paletteStyle,
+            colorSpec = colorSpec,
+            useSystemDynamicColor = repo.useSystemDynamicColor,
+            colorGenerationMode = repo.colorGenerationMode,
+            contrastLevel = contrastLevel,
+        )
     }
 }
 
@@ -104,17 +120,20 @@ object ThemeController {
 fun KernelSUTheme(
     appSettings: AppSettings = ThemeController.getAppSettings(),
     uiMode: UiMode = LocalUiMode.current,
+    preview: ThemePreviewSnapshot? = LocalThemePreview.current,
     content: @Composable () -> Unit
 ) {
-
+    val effectiveSettings = preview?.appSettings ?: appSettings
     when (uiMode) {
         UiMode.Miuix -> MiuixKernelSUTheme(
-            appSettings = appSettings,
+            appSettings = effectiveSettings,
+            preview = preview,
             content = content
         )
 
         UiMode.Material -> MaterialKernelSUTheme(
-            appSettings = appSettings,
+            appSettings = effectiveSettings,
+            preview = preview,
             content = content
         )
     }

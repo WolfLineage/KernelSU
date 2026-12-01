@@ -1,7 +1,10 @@
 package com.vorthas.yusu.ui.component.bottombar
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -30,31 +33,35 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.vorthas.yusu.Natives
 import com.vorthas.yusu.R
+import com.vorthas.yusu.media.MediaFeedback
 import com.vorthas.yusu.ui.LocalMainPagerState
 import com.vorthas.yusu.ui.component.FloatingBottomBar
 import com.vorthas.yusu.ui.component.FloatingBottomBarItem
+import com.vorthas.yusu.ui.component.material.ChromeEdge
+import com.vorthas.yusu.ui.component.material.WallpaperChromeZone
 import com.vorthas.yusu.ui.theme.LocalEnableFloatingBottomBar
 import com.vorthas.yusu.ui.theme.LocalEnableFloatingBottomBarBlur
 import com.vorthas.yusu.ui.util.BlurredBar
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.BadgedBox
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationItem
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.theme.LocalContentColor as MiuixLocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -72,6 +79,7 @@ fun BottomBarMiuix(
     val mainState = LocalMainPagerState.current
     val enableFloatingBottomBar = LocalEnableFloatingBottomBar.current
     val enableFloatingBottomBarBlur = LocalEnableFloatingBottomBarBlur.current
+    val wallpaperTokens = LocalFolkWallpaperTokens.current
 
     val visible = visibleDestinations(enableFileManager, enableTerminal)
     val items = visible.map { item ->
@@ -81,26 +89,76 @@ fun BottomBarMiuix(
         )
     }
     if (!enableFloatingBottomBar) {
-        BlurredBar(blurBackdrop) {
-            NavigationBar(
-                modifier = modifier,
-                color = if (blurBackdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
-                content = {
-                    items.forEachIndexed { index, item ->
-                        val page = visible[index].page
-                        NavigationBarItem(
-                            modifier = Modifier.weight(1f),
-                            icon = item.icon,
-                            label = "",
-                            selected = mainState.selectedPage == page,
-                            onClick = {
-                                mainState.animateToPage(page)
-                            },
-                            badge = navigationBadgeFor(page, navigationBadge),
-                        )
+        WallpaperChromeZone(edge = ChromeEdge.Bottom, material = wallpaperTokens?.chrome) {
+            BlurredBar(blurBackdrop) {
+                NavigationBar(
+                    modifier = modifier,
+                    color = if (wallpaperTokens != null || blurBackdrop != null) {
+                        Color.Transparent
+                    } else {
+                        MiuixTheme.colorScheme.surface
+                    },
+                    content = {
+                        items.forEachIndexed { index, item ->
+                            val visibleItem = visible[index]
+                            val page = visibleItem.page
+                            val destination = visibleItem.destination
+                            val selected = mainState.selectedPage == page
+                            val badge = navigationBadgeFor(page, navigationBadge)
+                            val hasCustomIcon = rememberCustomNavIconUri(destination) != null
+                            if (hasCustomIcon) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(64.dp)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) {
+                                            if (!selected) {
+                                                MediaFeedback.navigation()
+                                                mainState.animateToPage(page)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    val iconContent: @Composable () -> Unit = {
+                                        NavBarIcon(
+                                            destination = destination,
+                                            isSelected = selected,
+                                            tint = if (selected) {
+                                                MiuixTheme.colorScheme.onBackground
+                                            } else {
+                                                MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                            },
+                                            fallbackVector = item.icon,
+                                        )
+                                    }
+                                    if (badge != null) {
+                                        BadgedBox(badge = { badge() }) { iconContent() }
+                                    } else {
+                                        iconContent()
+                                    }
+                                }
+                            } else {
+                                NavigationBarItem(
+                                    modifier = Modifier.weight(1f),
+                                    icon = item.icon,
+                                    label = "",
+                                    selected = selected,
+                                    onClick = {
+                                        if (!selected) {
+                                            MediaFeedback.navigation()
+                                        }
+                                        mainState.animateToPage(page)
+                                    },
+                                    badge = badge,
+                                )
+                            }
+                        }
                     }
-                }
-            )
+                )
+            }
         }
     } else {
         val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -112,15 +170,24 @@ fun BottomBarMiuix(
                 }
                 .padding(start = 28.dp, end = 28.dp, bottom = bottomPadding),
             selectedIndex = visible.indexOfFirst { it.page == mainState.selectedPage }.coerceAtLeast(0),
-            onSelected = { index -> mainState.animateToPage(visible[index].page) },
+            onSelected = { index ->
+                val targetPage = visible[index].page
+                if (mainState.selectedPage != targetPage) {
+                    MediaFeedback.navigation()
+                }
+                mainState.animateToPage(targetPage)
+            },
             backdrop = backdrop,
             tabsCount = items.size,
             isBlurEnabled = enableFloatingBottomBarBlur,
         ) { activateTab ->
             items.forEachIndexed { index, item ->
-                val page = visible[index].page
+                val visibleItem = visible[index]
+                val page = visibleItem.page
+                val destination = visibleItem.destination
+                val selected = mainState.selectedPage == page
                 FloatingBottomBarItem(
-                    selected = mainState.selectedPage == page,
+                    selected = selected,
                     onClick = { activateTab(index) },
                     modifier = Modifier.defaultMinSize(minWidth = 72.dp)
                 ) {
@@ -128,9 +195,11 @@ fun BottomBarMiuix(
                     // can recolor them to the accent tone inside the indicator pill.
                     val badge = navigationBadgeFor(page, navigationBadge, floating = true)
                     val icon: @Composable () -> Unit = {
-                        Icon(
-                            imageVector = item.icon,
-                            contentDescription = item.label,
+                        NavBarIcon(
+                            destination = destination,
+                            isSelected = selected,
+                            tint = MiuixLocalContentColor.current,
+                            fallbackVector = item.icon,
                         )
                     }
                     if (badge != null) {

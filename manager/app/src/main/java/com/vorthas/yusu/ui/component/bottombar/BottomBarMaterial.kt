@@ -6,29 +6,21 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
 import com.vorthas.yusu.Natives
-import com.vorthas.yusu.R
+import com.vorthas.yusu.media.MediaFeedback
 import com.vorthas.yusu.ui.LocalMainPagerState
+import com.vorthas.yusu.ui.component.material.ChromeEdge
+import com.vorthas.yusu.ui.component.material.WallpaperChromeZone
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 
 @Composable
 fun BottomBarMaterial(
@@ -40,43 +32,57 @@ fun BottomBarMaterial(
     if (!fullFeatured) return
 
     val mainPagerState = LocalMainPagerState.current
-
     val items = visibleDestinations(enableFileManager, enableTerminal)
+    val wallpaperTokens = LocalFolkWallpaperTokens.current
 
-    ShortNavigationBar(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        windowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(
-            WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
-        )
-    ) {
-        items.forEach { item ->
-            val page = item.page
-            val destination = item.destination
-            val selected = mainPagerState.selectedPage == page
-            ShortNavigationBarItem(
-                selected = selected,
-                onClick = {
-                    if (!selected) {
-                        mainPagerState.animateToPage(page)
-                    }
-                },
-                icon = {
-                    NavigationIconWithBadge(
-                        icon = if (selected) destination.selectedIcon else destination.unselectedIcon,
-                        contentDescription = stringResource(destination.label),
-                        badge = badgeFor(page, navigationBadge),
-                    )
-                },
-                label = {},
+    WallpaperChromeZone(edge = ChromeEdge.Bottom, material = wallpaperTokens?.chrome) {
+        ShortNavigationBar(
+            containerColor = if (wallpaperTokens != null) {
+                Color.Transparent
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            },
+            windowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(
+                WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
             )
+        ) {
+            items.forEach { item ->
+                val page = item.page
+                val destination = item.destination
+                val selected = mainPagerState.selectedPage == page
+                ShortNavigationBarItem(
+                    selected = selected,
+                    onClick = {
+                        if (!selected) {
+                            MediaFeedback.navigation()
+                            mainPagerState.animateToPage(page)
+                        }
+                    },
+                    icon = {
+                        NavigationIconWithBadge(
+                            destination = destination,
+                            selected = selected,
+                            badge = badgeFor(page, navigationBadge),
+                        )
+                    },
+                    label = {},
+                    colors = if (wallpaperTokens != null) {
+                        ShortNavigationBarItemDefaults.colors(
+                            selectedIndicatorColor = Color.Transparent,
+                        )
+                    } else {
+                        ShortNavigationBarItemDefaults.colors()
+                    },
+                )
+            }
         }
     }
 }
 
 @Composable
 internal fun NavigationIconWithBadge(
-    icon: ImageVector,
-    contentDescription: String?,
+    destination: BottomBarDestination,
+    selected: Boolean,
     badge: NavBadge?,
 ) {
     if (badge != null) {
@@ -96,9 +102,9 @@ internal fun NavigationIconWithBadge(
                 }
             }
         ) {
-            Icon(icon, contentDescription)
+            NavBarIcon(destination = destination, isSelected = selected)
         }
     } else {
-        Icon(icon, contentDescription)
+        NavBarIcon(destination = destination, isSelected = selected)
     }
 }
