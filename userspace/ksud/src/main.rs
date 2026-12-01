@@ -64,8 +64,7 @@ mod unload;
 mod utils;
 
 #[cfg(target_os = "android")]
-#[allow(nonstandard_style, unused, unsafe_op_in_unsafe_fn)]
-mod ksu_uapi;
+pub use ksu_core::uapi as ksu_uapi;
 
 fn main() -> anyhow::Result<()> {
     #[cfg(target_os = "android")]

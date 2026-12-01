@@ -29,12 +29,18 @@ jobs:
       
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: userspace/ksud
+          workspaces: |
+            userspace/ksu-core
+            userspace/ksud
+            userspace/yscore
 
       - uses: nttld/setup-ndk@v1
         id: setup-ndk
         with:
           ndk-version: r29
+
+      - name: Run ksu-core unit tests
+        run: cargo test -p ksu-core --all-features
 
       - name: Run clippy
         env:

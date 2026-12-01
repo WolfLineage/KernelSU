@@ -10,6 +10,7 @@ on:
       - '.github/workflows/ksud.yml'
       - '.github/workflows/ksud-extra.yml'
       - '.github/workflows/ksuinit.yml'
+      - '.github/workflows/yscore.yml'
       - '.github/scripts/setup-rust-build.sh'
       - '.github/riscv64-cargo.toml'
       - 'repack_apk.py'
@@ -27,6 +28,7 @@ on:
       - '.github/workflows/ksud.yml'
       - '.github/workflows/ksud-extra.yml'
       - '.github/workflows/ksuinit.yml'
+      - '.github/workflows/yscore.yml'
       - '.github/scripts/setup-rust-build.sh'
       - '.github/riscv64-cargo.toml'
       - 'repack_apk.py'
@@ -103,6 +105,17 @@ jobs:
 
   build-ksuinit:
     uses: ./.github/workflows/ksuinit.yml
+
+  build-yscore:
+    strategy:
+      matrix:
+        include:
+          - target: aarch64-linux-android
+          - target: x86_64-linux-android
+          - target: riscv64-linux-android
+    uses: ./.github/workflows/yscore.yml
+    with:
+      target: ${{ matrix.target }}
 
   build-ksud:
     needs: [build-lkm, build-ksuinit]
@@ -214,8 +227,8 @@ jobs:
           path: "manager/app/build/outputs/mapping/release/"
 
   repack-manager:
-    needs: [build-manager, build-ksud, generate-key]
-    if: always() && needs.build-manager.result == 'success' && needs.build-ksud.result == 'success' && needs.generate-key.result == 'success'
+    needs: [build-manager, build-ksud, build-yscore, generate-key]
+    if: always() && needs.build-manager.result == 'success' && needs.build-ksud.result == 'success' && needs.build-yscore.result == 'success' && needs.generate-key.result == 'success'
     runs-on: ubuntu-latest
 
     steps:
@@ -257,7 +270,25 @@ jobs:
           name: ksud-riscv64-linux-android
           path: artifacts/ksud-riscv64-linux-android
 
-      - name: Place manager apk and ksud artifacts
+      - name: Download arm64 yscore
+        uses: actions/download-artifact@v8
+        with:
+          name: yscore-aarch64-linux-android
+          path: artifacts/yscore-aarch64-linux-android
+
+      - name: Download x86_64 yscore
+        uses: actions/download-artifact@v8
+        with:
+          name: yscore-x86_64-linux-android
+          path: artifacts/yscore-x86_64-linux-android
+
+      - name: Download RISC-V yscore
+        uses: actions/download-artifact@v8
+        with:
+          name: yscore-riscv64-linux-android
+          path: artifacts/yscore-riscv64-linux-android
+
+      - name: Place manager apk, ksud, and yscore artifacts
         run: |
           mkdir -p manager/app/build/outputs/apk/release
           APK=$(find artifacts/manager-gradle -type f -name "*.apk" | head -n 1)
@@ -276,6 +307,16 @@ jobs:
           cp -f "$ARM64_KSUD" target/aarch64-linux-android/release/ksud
           cp -f "$X86_64_KSUD" target/x86_64-linux-android/release/ksud
           cp -f "$RISCV64_KSUD" target/riscv64-linux-android/release/ksud
+
+          ARM64_YSCORE=$(find artifacts/yscore-aarch64-linux-android -type f -name libyscore.so | head -n 1)
+          X86_64_YSCORE=$(find artifacts/yscore-x86_64-linux-android -type f -name libyscore.so | head -n 1)
+          RISCV64_YSCORE=$(find artifacts/yscore-riscv64-linux-android -type f -name libyscore.so | head -n 1)
+          test -n "$ARM64_YSCORE"
+          test -n "$X86_64_YSCORE"
+          test -n "$RISCV64_YSCORE"
+          cp -f "$ARM64_YSCORE" target/aarch64-linux-android/release/libyscore.so
+          cp -f "$X86_64_YSCORE" target/x86_64-linux-android/release/libyscore.so
+          cp -f "$RISCV64_YSCORE" target/riscv64-linux-android/release/libyscore.so
 
       - name: Prepare signing inputs
         if: ${{ github.event_name == 'pull_request' || (github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')) || github.ref_type == 'tag' }}
