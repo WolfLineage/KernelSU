@@ -258,17 +258,44 @@ class FileManagerRepositoryTest {
     }
 
     @Test
-    fun compressionCancelsWithoutPartialOutput() {
+    fun compressionCancelsCleanlyMidFileAcrossFormats() {
         val tempRoot = Files.createTempDirectory("fm-compress-cancel").toFile()
         try {
-            val src = File(tempRoot, "a.txt").apply { writeText("hello") }
-            val entries = listOf(CompressSource("a.txt", src.path, false, src.length()))
-            val output = File(tempRoot, "out.zip")
-            val result = output.outputStream().use {
+            val payload = ByteArray(256 * 1024) { (it % 251).toByte() }
+            val src = File(tempRoot, "large.bin").apply { writeBytes(payload) }
+            val entries = listOf(CompressSource("large.bin", src.path, false, src.length()))
+
+            // Pre-start cancel (ZIP)
+            val preZip = File(tempRoot, "pre.zip")
+            val preResult = preZip.outputStream().use {
                 FileManagerRepository.compressStream(entries, it, CompressFormat.ZIP, { File(it).inputStream() }, { true })
             }
-            assertEquals(true, result.cancelled)
-            assertEquals(0, result.files)
+            assertEquals(true, preResult.cancelled)
+            assertEquals(0, preResult.files)
+
+            // Mid-entry cancel (TAR): must not throw truncated-entry IOException on close
+            val midTar = File(tempRoot, "mid.tar")
+            var tarChecks = 0
+            val tarResult = midTar.outputStream().use {
+                FileManagerRepository.compressStream(
+                    entries, it, CompressFormat.TAR, { File(it).inputStream() },
+                    cancelled = { ++tarChecks >= 3 },
+                )
+            }
+            assertEquals(true, tarResult.cancelled)
+            assertEquals(0, tarResult.files)
+
+            // Mid-entry cancel (ZIP)
+            val midZip = File(tempRoot, "mid.zip")
+            var zipChecks = 0
+            val zipResult = midZip.outputStream().use {
+                FileManagerRepository.compressStream(
+                    entries, it, CompressFormat.ZIP, { File(it).inputStream() },
+                    cancelled = { ++zipChecks >= 3 },
+                )
+            }
+            assertEquals(true, zipResult.cancelled)
+            assertEquals(0, zipResult.files)
         } finally {
             tempRoot.deleteRecursively()
         }
@@ -282,6 +309,8 @@ class FileManagerRepositoryTest {
         assertEquals("/sdcard/foo", FileManagerRepository.extractionDestination("/sdcard", "/tmp/foo.7z"))
         assertEquals("/sdcard/foo.txt", FileManagerRepository.extractionDestination("/sdcard", "/tmp/foo.txt.xz"))
         assertEquals("/sdcard/archive", FileManagerRepository.extractionDestination("/sdcard", "/tmp/.zip"))
+        assertEquals("/sdcard/archive", FileManagerRepository.extractionDestination("/sdcard", "/tmp/..zip"))
+        assertEquals("/sdcard/archive", FileManagerRepository.extractionDestination("/sdcard", "/tmp/...zip"))
     }
 
     @Test

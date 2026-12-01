@@ -108,6 +108,8 @@ object SusfsRepository {
         return getRootShell().newJob().add(*cmd).to(out, err).exec()
     }
 
+    private fun execCli(args: String): Shell.Result = exec("/system/bin/sh '$CLI' $args")
+
     private fun output(vararg cmd: String): String = exec(*cmd).out.joinToString("\n").trim()
 
     fun isRoot(): Boolean = runCatching { getRootShell().isRoot }.getOrDefault(false)
@@ -441,13 +443,13 @@ object SusfsRepository {
             "if grep -q '^$key=' $file; then sed -i 's/^$key=.*/$key=$value/' $file; else echo '$key=$value' >> $file; fi"
         )
         if (!update.isSuccess) error("Failed to update $key")
-        val apply = exec("$CLI --apply-toggles early")
+        val apply = execCli("--apply-toggles early")
         if (!apply.isSuccess) error("Failed to apply $key")
         apply.out.joinToString("\n").ifBlank { "Saved" }
     }.onFailure { Log.e(TAG, "setToggle failed", it) }
 
     fun loadLkm(): Result<String> = runCatching {
-        val result = exec("$CLI --load-lkm")
+        val result = execCli("--load-lkm")
         val text = (result.out + result.err).joinToString("\n").trim()
         if (!result.isSuccess) error(text.ifBlank { "Failed to load SuSFS LKM" })
         text.ifBlank { "LKM loaded" }
@@ -476,14 +478,14 @@ object SusfsRepository {
         val features = output("$SUSFS_BIN show enabled_features 2>/dev/null")
             .lineSequence().count { !isDiagnosticsLine(it) }
         if (version != null && features > 0) return@runCatching null // already active
-        val result = exec("$CLI --load-lkm")
+        val result = execCli("--load-lkm")
         val text = (result.out + result.err).joinToString("\n").trim()
         if (!result.isSuccess) error(text.ifBlank { "Failed to load SuSFS LKM" })
         text.ifBlank { "LKM loaded on startup" }
     }.onFailure { Log.w(TAG, "ensureLoadedOnBoot skipped/failed", it) }
 
     fun applyNow(): Result<String> = runCatching {
-        val result = exec("$CLI --action")
+        val result = execCli("--action")
         val text = (result.out + result.err).joinToString("\n").trim()
         if (!result.isSuccess) error(text.ifBlank { "Failed to apply SuSFS config" })
         text.ifBlank { "Applied" }
@@ -501,35 +503,45 @@ object SusfsRepository {
         .filter { it.isNotEmpty() && !it.startsWith("#") }
         .joinToString("\n")
 
+    internal fun mergeActiveLines(existing: String, text: String): String {
+        val comments = existing.trimEnd('\r', '\n').takeIf { it.isNotEmpty() }
+            ?.lineSequence()
+            ?.filter { it.trim().isEmpty() || it.trim().startsWith("#") }
+            ?.toList()
+            .orEmpty()
+        val lines = text.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .toList()
+        val combined = (comments + lines).dropLastWhile { it.isBlank() }
+        return if (combined.isEmpty()) "" else combined.joinToString("\n", postfix = "\n")
+    }
+
     /** Replace effective lines while keeping the documentation comments in the file. */
     fun saveActiveLines(name: String, text: String): Result<String> = runCatching {
         require(name in configFiles) { "Unknown config: $name" }
-        val comments = readConfig(name).lineSequence()
-            .filter { it.trim().isEmpty() || it.trim().startsWith("#") }
-            .toList()
-        val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toList()
-        val merged = (comments + lines).joinToString("\n", postfix = "\n")
+        val merged = mergeActiveLines(readConfig(name), text)
         saveConfig(name, merged).getOrThrow()
     }.onFailure { Log.e(TAG, "saveActiveLines failed", it) }
 
     private fun applyConfig(name: String): Result<String> = runCatching {
-        val commands = when (name) {
-            "config.txt" -> listOf("$CLI --apply-toggles early")
-            "uname.txt" -> listOf("$CLI --apply-uname")
-            "cmdline_or_bootconfig.txt" -> listOf("$CLI --apply-cmdline-bootconfig")
-            "sus_paths.txt" -> listOf("$CLI --apply-sus-paths")
-            "sus_paths_loop.txt" -> listOf("$CLI --apply-sus-paths-loop")
-            "sus_maps.txt" -> listOf("$CLI --apply-sus-maps")
-            "kstat_paths.txt" -> listOf("$CLI --apply-kstat-add", "$CLI --apply-kstat-update")
-            "open_redirect.txt" -> listOf("$CLI --apply-open-redirect")
-            else -> listOf("$CLI --stage-early", "$CLI --stage-late")
+        val argsList = when (name) {
+            "config.txt" -> listOf("--apply-toggles early")
+            "uname.txt" -> listOf("--apply-uname")
+            "cmdline_or_bootconfig.txt" -> listOf("--apply-cmdline-bootconfig")
+            "sus_paths.txt" -> listOf("--apply-sus-paths")
+            "sus_paths_loop.txt" -> listOf("--apply-sus-paths-loop")
+            "sus_maps.txt" -> listOf("--apply-sus-maps")
+            "kstat_paths.txt" -> listOf("--apply-kstat-add", "--apply-kstat-update")
+            "open_redirect.txt" -> listOf("--apply-open-redirect")
+            else -> listOf("--stage-early", "--stage-late")
         }
         val lines = mutableListOf<String>()
         val warnings = mutableListOf<String>()
-        commands.forEach { cmd ->
-            val result = exec(cmd)
+        argsList.forEach { arg ->
+            val result = execCli(arg)
             lines += (result.out + result.err).joinToString("\n").trim()
-            if (!result.isSuccess) warnings += (result.err + result.out).firstOrNull { it.isNotBlank() } ?: cmd
+            if (!result.isSuccess) warnings += (result.err + result.out).firstOrNull { it.isNotBlank() } ?: arg
         }
         val summary = lines.filter { it.isNotBlank() }.joinToString("\n").ifBlank { "Applied $name" }
         if (warnings.isEmpty()) summary else "$summary\n(saved; kernel apply warning: ${warnings.first()})"

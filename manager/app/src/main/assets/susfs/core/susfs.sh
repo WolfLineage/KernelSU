@@ -9,7 +9,7 @@ BOOTCOMPLETED_SCRIPTS_FILE="$PERSISTENT_DIR/scripts_bootcompleted.txt"
 SUSFS_BIN=/data/adb/ksu/bin/ksu_susfs
 # Exported for hook scripts that source this CLI; not referenced inside this file.
 export SUSFS_MIN_VERSION="v2.2.0"
-ENGINE_VERSION="native-10"
+ENGINE_VERSION="native-11"
 
 # Runtime path under /data/adb; ShellCheck cannot resolve it from the repo.
 # shellcheck disable=SC1091
@@ -64,14 +64,16 @@ sync_cron_scripts() {
 	[ ! -d "$CROND_DIR" ] && mkdir -p "$CROND_DIR"
 
 	pkill -f "busybox crond -bc $CROND_DIR" 2>/dev/null
-	sleep 1
 
-	busybox crond -bc "$CROND_DIR" -L /dev/null
+	list=$(read_list "$CRON_SCRIPTS_FILE")
+	if [ -z "$list" ]; then
+		rm -f "$CROND_DIR/root"
+		return 0
+	fi
 
 	tmp="${CROND_DIR}/root.tmp.$$"
 	: > "$tmp"
 
-	list=$(read_list "$CRON_SCRIPTS_FILE") || { rm -f "$tmp"; return; }
 	echo "$list" | while IFS= read -r line; do
 		schedule=$(echo "$line" | cut -d' ' -f1-5)
 		name=$(echo "$line" | cut -d' ' -f6-)
@@ -80,8 +82,15 @@ sync_cron_scripts() {
 		echo "$schedule { echo \"[\$(date '+%Y-%m-%d %H:%M:%S')] START $name\"; sh \"$NATIVE_DIR/core/susfs.sh\" --run-script \"$USER_SCRIPTS_DIR/$name\"; echo \"[\$(date '+%Y-%m-%d %H:%M:%S')] END $name exit=\$?\"; } >> \"$PERSISTENT_DIR/cron.log\" 2>&1" >> "$tmp"
 	done
 
+	if [ ! -s "$tmp" ]; then
+		rm -f "$tmp" "$CROND_DIR/root"
+		return 0
+	fi
+
 	busybox crontab -c "$CROND_DIR" "$tmp" 2>/dev/null
 	rm -f "$tmp"
+	sleep 1
+	busybox crond -bc "$CROND_DIR" -L /dev/null
 
 	echo "[+] cron schedule synced"
 }
@@ -122,10 +131,8 @@ apply_kstat() {
 	file="${2:-$PERSISTENT_DIR/kstat_paths.txt}"
 	list=$(read_list "$file") || return
 	[ -z "$list" ] && return
-	echo "$list" | busybox awk '!seen[$0]++' | while IFS= read -r line; do
-		path=$(echo "$line" | awk '{print $1}')
+	echo "$list" | busybox awk '!seen[$0]++' | while read -r path args; do
 		[ -z "$path" ] && continue
-		args=$(echo "$line" | cut -d' ' -f2-)
 		case "$mode" in
 			add)
 				if [ -n "$args" ]; then

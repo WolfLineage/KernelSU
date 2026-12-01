@@ -43,8 +43,6 @@ pub fn grant_root(global_mnt: bool, args: &[String]) -> Result<()> {
             Result::Ok(())
         })
     };
-    // add /data/adb/ksu/bin to PATH
-    add_path_to_env(defs::BINARY_DIR)?;
     Err(command.exec().into())
 }
 

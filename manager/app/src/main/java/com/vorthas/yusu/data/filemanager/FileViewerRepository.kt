@@ -96,8 +96,8 @@ object FileViewerRepository {
         val base = path.substringAfterLast('/').substringAfterLast('\\')
         val lower = base.lowercase()
         val suffix = archiveSuffixes.firstOrNull { lower.endsWith(it.first) }?.first
-        val stripped = if (suffix != null) base.dropLast(suffix.length) else base
-        return stripped.trim().ifBlank { "archive" }
+        val stripped = (if (suffix != null) base.dropLast(suffix.length) else base).trim()
+        return if (stripped.isBlank() || stripped == "." || stripped == "..") "archive" else stripped
     }
 
     internal fun singleEntryName(path: String): String = archiveBaseName(path).ifBlank { "entry.bin" }

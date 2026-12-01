@@ -159,6 +159,7 @@ import com.vorthas.yusu.data.filemanager.CompressFormat
 import com.vorthas.yusu.data.filemanager.FileEntry
 import com.vorthas.yusu.data.filemanager.FileKind
 import com.vorthas.yusu.data.filemanager.FileManagerRepository
+import com.vorthas.yusu.data.filemanager.FileViewerRepository
 import com.vorthas.yusu.data.filemanager.Bookmark
 import com.vorthas.yusu.data.filemanager.ExecutionPreferenceRepository
 import com.vorthas.yusu.ui.LocalUiMode
@@ -1072,7 +1073,7 @@ internal fun PaneMaterial(
                                 // Damped follow: the list lags behind the finger and
                                 // saturates, but the gesture threshold is unchanged.
                                 val target = (pulled * PULL_FOLLOW_DAMPING)
-                                    .coerceAtMost(PULL_MAX_OFFSET_PX)
+                                    .coerceIn(0f, PULL_MAX_OFFSET_PX)
                                 pullJob?.cancel()
                                 pullJob = pullScope.launch { pullOffset.snapTo(target) }
                                 if (pulled > PULL_REFRESH_THRESHOLD_PX) {
@@ -1316,10 +1317,15 @@ internal fun PaneMaterial(
                             MtCtx(Icons.Filled.Share, "分享", enabled = true) {
                                 val candidates = if (wasSelected) pane.selected.toList() else listOf(path)
                                 shareScope.launch(Dispatchers.IO) {
-                                    val files = candidates.filterNot { FileManagerRepository.isDirectory(it) }
+                                    val hasVirtual = candidates.any { FileViewerRepository.parseArchiveVirtual(it) != null }
+                                    val files = candidates.filterNot {
+                                        FileViewerRepository.parseArchiveVirtual(it) != null ||
+                                            FileManagerRepository.isDirectory(it)
+                                    }
                                     if (files.isEmpty()) {
                                         withContext(Dispatchers.Main) {
-                                            Toast.makeText(context, "文件夹请先压缩后分享", Toast.LENGTH_SHORT).show()
+                                            val tip = if (hasVirtual) "压缩包内文件请先解压后分享" else "文件夹请先压缩后分享"
+                                            Toast.makeText(context, tip, Toast.LENGTH_SHORT).show()
                                         }
                                     } else {
                                         val uris = runCatching { prepareShareUris(context, files) }

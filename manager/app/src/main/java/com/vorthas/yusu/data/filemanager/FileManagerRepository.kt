@@ -1000,28 +1000,37 @@ sealed class InstallResult {
                     zip.closeArchiveEntry()
                 }
             }
-            CompressFormat.TAR -> TarArchiveOutputStream(out).use { tar ->
-                tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
-                for (source in sources) {
-                    if (cancelled()) { aborted = true; break }
-                    val entry = TarArchiveEntry(source.name)
-                    // 0755 for directories, 0644 for files (Kotlin has no octal literals).
-                    entry.mode = if (source.isDirectory) 0b111101101 else 0b110100100
-                    if (!source.isDirectory) entry.size = source.size
-                    tar.putArchiveEntry(entry)
-                    if (!source.isDirectory) {
-                        val complete = openInput(source.path ?: error("Missing source path")).use {
-                            copyEntry(it, tar, cancelled)
+            CompressFormat.TAR -> {
+                val tar = TarArchiveOutputStream(out)
+                try {
+                    tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
+                    tar.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
+                    for (source in sources) {
+                        if (cancelled()) { aborted = true; break }
+                        val entry = TarArchiveEntry(source.name)
+                        // 0755 for directories, 0644 for files (Kotlin has no octal literals).
+                        entry.mode = if (source.isDirectory) 0b111101101 else 0b110100100
+                        if (!source.isDirectory) entry.size = source.size
+                        tar.putArchiveEntry(entry)
+                        if (!source.isDirectory) {
+                            val complete = openInput(source.path ?: error("Missing source path")).use {
+                                copyEntry(it, tar, cancelled)
+                            }
+                            if (!complete) {
+                                aborted = true
+                                break
+                            }
+                            files++
+                            onProgress(files)
                         }
-                        if (!complete) {
-                            aborted = true
-                            tar.closeArchiveEntry()
-                            break
-                        }
-                        files++
-                        onProgress(files)
+                        tar.closeArchiveEntry()
                     }
-                    tar.closeArchiveEntry()
+                    // On mid-entry cancellation TarArchiveOutputStream.close() throws because
+                    // fewer bytes than declared were written; caller deletes the partial file.
+                    if (aborted) runCatching { tar.close() } else tar.close()
+                } catch (t: Throwable) {
+                    runCatching { tar.close() }
+                    throw t
                 }
             }
             CompressFormat.SEVEN_Z -> error("7z requires a seekable local output file")
@@ -1083,8 +1092,12 @@ sealed class InstallResult {
         archivePath: String,
         format: CompressFormat,
         cancelled: () -> Boolean = { false },
+        onTotal: (Int) -> Unit = {},
         onProgress: (Int) -> Unit = {},
     ): CompressResult {
+        if (isDirectory(archivePath)) {
+            throw java.io.IOException("目标路径已存在同名文件夹")
+        }
         val (entries, skipped) = collectCompressSources(
             sources = sources,
             isDirectory = { isDirectory(it) },
@@ -1094,28 +1107,50 @@ sealed class InstallResult {
             cancelled = cancelled,
         )
         if (cancelled()) return CompressResult(0, skipped, true)
-        if (entries.isEmpty()) return CompressResult(0, skipped, false)
+        if (entries.isEmpty()) throw java.io.IOException("没有可压缩的常规文件或目录")
+        val normalizedArchive = normalizePath(archivePath)
+        if (entries.any { it.path != null && normalizePath(it.path) == normalizedArchive }) {
+            throw java.io.IOException("输出压缩包与待压缩文件重名")
+        }
+        onTotal(entries.count { !it.isDirectory })
 
         val openInput: (String) -> InputStream = { SuFileInputStream.open(rootFile(it)) }
-        val result = when (format) {
-            CompressFormat.SEVEN_Z -> {
-                val local = File.createTempFile("yusu-compress", ".7z", ksuApp.cacheDir)
-                try {
-                    val sevenZ = compressSevenZ(entries, local, openInput, cancelled, onProgress)
-                    if (!sevenZ.cancelled) {
-                        val error = copy(local.path, archivePath)
-                        if (error != null) throw java.io.IOException(error)
+        var createdOutput = false
+        val result = try {
+            when (format) {
+                CompressFormat.SEVEN_Z -> {
+                    val local = File.createTempFile("yusu-compress", ".7z", ksuApp.cacheDir)
+                    try {
+                        val sevenZ = compressSevenZ(entries, local, openInput, cancelled, onProgress)
+                        if (!sevenZ.cancelled && !cancelled()) {
+                            createdOutput = true
+                            // Stream via SuFileOutputStream instead of `cp -a` so /sdcard FUSE
+                            // does not fail trying to preserve cache uid/mode/SELinux xattrs.
+                            val copied = local.inputStream().use { input ->
+                                SuFileOutputStream.open(rootFile(archivePath)).use { out ->
+                                    copyEntry(input, out, cancelled)
+                                }
+                            }
+                            if (!copied) sevenZ.copy(cancelled = true) else sevenZ
+                        } else {
+                            sevenZ
+                        }
+                    } finally {
+                        runCatching { local.delete() }
                     }
-                    sevenZ
-                } finally {
-                    runCatching { local.delete() }
+                }
+                else -> {
+                    createdOutput = true
+                    SuFileOutputStream.open(rootFile(archivePath)).use { out ->
+                        compressStream(entries, out, format, openInput, cancelled, onProgress)
+                    }
                 }
             }
-            else -> SuFileOutputStream.open(rootFile(archivePath)).use { out ->
-                compressStream(entries, out, format, openInput, cancelled, onProgress)
-            }
+        } catch (t: Throwable) {
+            if (createdOutput) runCatching { rootFile(archivePath).delete() }
+            throw t
         }
-        if (result.cancelled) runCatching { rootFile(archivePath).delete() }
+        if (result.cancelled && createdOutput) runCatching { rootFile(archivePath).delete() }
         return result.copy(skipped = result.skipped + skipped)
     }
 

@@ -247,13 +247,22 @@ fun FileManagerScreen(
                 androidx.compose.foundation.layout.Column {
                     Text(text = op.label, style = MaterialTheme.typography.bodyMedium)
                     if (op.total > 0) {
-                        LinearProgressIndicator(
-                            progress = { op.current.toFloat() / op.total },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .padding(top = 12.dp),
-                        )
+                        if (op.current > 0) {
+                            LinearProgressIndicator(
+                                progress = { (op.current.toFloat() / op.total).coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp)
+                                    .height(6.dp),
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp)
+                                    .height(6.dp),
+                            )
+                        }
                     }
                 }
             },

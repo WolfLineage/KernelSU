@@ -441,8 +441,14 @@ class FileManagerViewModel : ViewModel() {
             operationCancelled.set(false)
             val pane = _state.value.activePane
             val dir = _state.value.panes.getOrNull(pane)?.path ?: return@launch
+            if (FileViewerRepository.parseArchiveVirtual(dir) != null ||
+                sources.any { FileViewerRepository.parseArchiveVirtual(it) != null }
+            ) {
+                message(ksuApp.getString(com.vorthas.yusu.R.string.fm_compress_failed, "不支持在压缩包内部直接压缩"))
+                return@launch
+            }
             val base = name.trim().trimEnd('/')
-            if (base.isBlank() || base.contains('/')) {
+            if (base.isBlank() || base == "." || base == ".." || base.contains('/') || base.contains('\\')) {
                 message(ksuApp.getString(com.vorthas.yusu.R.string.fm_compress_invalid_name))
                 return@launch
             }
@@ -468,6 +474,12 @@ class FileManagerViewModel : ViewModel() {
                     archivePath = archivePath,
                     format = format,
                     cancelled = { operationCancelled.get() },
+                    onTotal = { totalFiles ->
+                        _state.update { state ->
+                            state.operation?.copy(total = totalFiles.coerceAtLeast(1))
+                                ?.let { state.copy(operation = it) } ?: state
+                        }
+                    },
                     onProgress = { done ->
                         _state.update { state ->
                             state.operation?.copy(current = done)?.let { state.copy(operation = it) } ?: state
@@ -506,7 +518,9 @@ class FileManagerViewModel : ViewModel() {
         val state = _state.value
         val pane = state.activePane
         val target = 1 - pane
-        val dir = state.panes.getOrNull(target)?.path ?: state.panes.getOrNull(pane)?.path ?: return
+        val rawDir = state.panes.getOrNull(target)?.path ?: state.panes.getOrNull(pane)?.path ?: return
+        val virtual = FileViewerRepository.parseArchiveVirtual(rawDir)
+        val dir = virtual?.let { FileManagerRepository.parent(it.first) } ?: rawDir
         extractInto(dir, refreshPanes = listOf(pane, target))
     }
 
@@ -529,7 +543,7 @@ class FileManagerViewModel : ViewModel() {
         val state = _state.value
         val pane = state.activePane
         val archives = state.panes.getOrNull(pane)?.selected.orEmpty()
-            .filter { FileViewerRepository.archiveKind(it) != null }
+            .filter { FileViewerRepository.parseArchiveVirtual(it) == null && FileViewerRepository.archiveKind(it) != null }
             .toList()
         if (archives.isEmpty()) {
             message(ksuApp.getString(com.vorthas.yusu.R.string.fm_extract_no_selection))
@@ -572,7 +586,10 @@ class FileManagerViewModel : ViewModel() {
             if (result == null) failed++ else files += result.files
             if (operationCancelled.get()) break
         }
-        if (operationCancelled.get()) return@launch
+        if (operationCancelled.get()) {
+            if (files > 0) refreshPanes.distinct().forEach(::refresh)
+            return@launch
+        }
         val elapsed = System.currentTimeMillis() - startedAt
         if (elapsed < OPERATION_MIN_VISIBLE_MS) delay(OPERATION_MIN_VISIBLE_MS - elapsed)
         _state.update { it.copy(operation = null) }
