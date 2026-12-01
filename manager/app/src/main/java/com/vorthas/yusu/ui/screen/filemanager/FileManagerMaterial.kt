@@ -158,6 +158,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import com.vorthas.yusu.R
+import com.vorthas.yusu.data.filemanager.ArchiveOperations
 import com.vorthas.yusu.data.filemanager.CompressFormat
 import com.vorthas.yusu.data.filemanager.FileEntry
 import com.vorthas.yusu.data.filemanager.FileKind
@@ -191,13 +192,6 @@ private const val PULL_MAX_OFFSET_PX = 140f
 private const val PULL_REBOUND_DURATION_MS = 360
 
 internal enum class DialogKind { NEW_FOLDER, RENAME }
-
-/** Shell scripts that MT Manager offers to execute on a single tap. */
-private fun isShellScriptEntry(entry: FileEntry): Boolean {
-    if (entry.isDirectory) return false
-    val name = entry.name.lowercase()
-    return listOf(".sh", ".bash", ".zsh", ".ksh", ".fish").any { name.endsWith(it) }
-}
 
 /** Broad "script-like" set used only for type colouring, never for auto-execute. */
 private fun isScriptEntry(entry: FileEntry): Boolean {
@@ -883,15 +877,13 @@ internal fun FileManagerScreenMaterial(
             onDismiss = { searchOpen = false },
             onNavigate = { path -> actions.onNavigate(state.activePane, path) },
             onOpenFile = { path ->
-                val lower = path.lowercase()
-                if (lower.endsWith(".apk") || lower.endsWith(".apks") ||
-                    isElfFile(path) || listOf(".sh", ".bash", ".zsh", ".ksh", ".fish").any { lower.endsWith(it) }
-                ) {
-                    // Jump to the parent so the file is opened through its full
-                    // install/execute dialog instead of a viewer.
-                    actions.onNavigate(state.activePane, FileManagerRepository.parent(path))
-                } else {
-                    actions.onOpenEditor(path)
+                when (resolveSearchFileTapAction(path, state.pickMode, ::isElfFile)) {
+                    SearchFileTapAction.PICK_FILE,
+                    SearchFileTapAction.OPEN_FILE -> actions.onOpenEditor(path)
+                    SearchFileTapAction.NAVIGATE_PARENT ->
+                        // Jump to the parent so the file is opened through its full
+                        // install/execute dialog instead of a viewer.
+                        actions.onNavigate(state.activePane, FileManagerRepository.parent(path))
                 }
             },
         )
@@ -1118,7 +1110,7 @@ internal fun PaneMaterial(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
             Text(
-                text = pane.path,
+                text = ArchiveOperations.formatDisplayPath(pane.path),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -1232,6 +1224,7 @@ internal fun PaneMaterial(
                     selected = entry.path in pane.selected,
                     selectionMode = pane.selected.isNotEmpty(),
                     active = state.activePane == index,
+                    pickMode = state.pickMode,
                     actions = actions,
                     onScript = { path -> scriptTarget = path to isElfFile(path) },
                     onApk = { path -> apkTarget = path },
@@ -1270,102 +1263,134 @@ internal fun PaneMaterial(
             // just this target before executing — but WITHOUT highlighting it visually
             // while the menu is open.
             val wasSelected = path in pane.selected
+            val archiveEntry = FileViewerRepository.parseArchiveVirtual(path)
+            val inArchive = archiveEntry != null
+            val writableArchive = archiveEntry?.let { ArchiveOperations.isWritableArchive(it.first) } == true
+            val displayName = ArchiveOperations.displayEntryName(path)
             AlertDialog(
                 onDismissRequest = { contextPath = null },
                 containerColor = dialogSurface(),
                 titleContentColor = dialogText(),
                 textContentColor = dialogText(),
-                title = { Text(path.substringAfterLast('/')) },
+                title = { Text(displayName) },
                 text = {
                     // MT-style two-column icon menu.
                     Column(modifier = Modifier.verticalScroll(rememberScrollState()).width(340.dp)) {
-                        val rows = mutableListOf(
-                            MtCtx(Icons.Filled.ContentCopy, if (index == 0) "复制 ->" else "<- 复制", enabled = true) {
-                                if (!wasSelected) actions.onSelectOnly(index, path)
-                                actions.onTransfer(false); contextPath = null
-                            },
-                            MtCtx(Icons.Filled.ContentCopy, if (index == 0) "移动 ->" else "<- 移动", enabled = true) {
-                                if (!wasSelected) actions.onSelectOnly(index, path)
-                                actions.onTransfer(true); contextPath = null
-                            },
-                            MtCtx(Icons.Filled.Delete, "删除", enabled = true) {
-                                if (!wasSelected) actions.onSelectOnly(index, path)
-                                deleteTarget = path; contextPath = null
-                            },
-                            MtCtx(Icons.Filled.Edit, "重命名", enabled = true) {
-                                renameTarget = path
-                                renameInput = path.substringAfterLast('/')
-                                contextPath = null
-                            },
-                            MtCtx(Icons.Filled.ZoomOutMap, "压缩", enabled = true) {
-                                // The long-pressed target may not be in the selection; carry
-                                // its path explicitly instead of relying on a delayed state update.
-                                compressTargets = if (wasSelected) pane.selected.toList() else listOf(path)
-                                val base = path.substringAfterLast('/')
-                                compressName = base.substringBeforeLast('.').ifBlank { base }
-                                compressFormat = CompressFormat.ZIP
-                                contextPath = null
-                            },
-                            MtCtx(Icons.Filled.Info, "属性", enabled = true) {
-                                infoTarget = path
-                                val octal = FileManagerRepository.symbolicToOctal(
-                                    pane.entries.firstOrNull { it.path == path }?.mode.orEmpty()
-                                ) ?: "0755"
-                                infoModeInput = octal
-                                val checks = FileManagerRepository.checksFromOctal(octal)
-                                permRead = checks.read.copyOf()
-                                permWrite = checks.write.copyOf()
-                                permExec = checks.execute.copyOf()
-                                permSuid = checks.setUid
-                                permSgid = checks.setGid
-                                permSticky = checks.sticky
-                                infoModeRecursive = false
-                                contextPath = null
-                            },
-                            MtCtx(Icons.Filled.Unarchive, if (index == 0) "解压 ->" else "<- 解压", enabled = true) {
-                                if (!wasSelected) actions.onSelectOnly(index, path)
-                                actions.onExtract(); contextPath = null
-                            },
-                            MtCtx(Icons.Filled.Unarchive, "解压到当前", enabled = true) {
-                                if (!wasSelected) actions.onSelectOnly(index, path)
-                                actions.onExtractHere(); contextPath = null
-                            },
-                            MtCtx(Icons.Filled.MoreVert, "打开方式...", enabled = true) {
-                                actions.onOpenEditor(path); contextPath = null
-                            },
-                            MtCtx(Icons.Filled.Share, "分享", enabled = true) {
-                                val candidates = if (wasSelected) pane.selected.toList() else listOf(path)
-                                shareScope.launch(Dispatchers.IO) {
-                                    val hasVirtual = candidates.any { FileViewerRepository.parseArchiveVirtual(it) != null }
-                                    val files = candidates.filterNot {
-                                        FileViewerRepository.parseArchiveVirtual(it) != null ||
-                                            FileManagerRepository.isDirectory(it)
-                                    }
-                                    if (files.isEmpty()) {
-                                        withContext(Dispatchers.Main) {
-                                            val tip = if (hasVirtual) "压缩包内文件请先解压后分享" else "文件夹请先压缩后分享"
-                                            Toast.makeText(context, tip, Toast.LENGTH_SHORT).show()
+                        val rows = if (inArchive) {
+                            mutableListOf(
+                                MtCtx(Icons.Filled.ContentCopy, if (index == 0) "复制 ->" else "<- 复制", enabled = true) {
+                                    if (!wasSelected) actions.onSelectOnly(index, path)
+                                    actions.onTransfer(false); contextPath = null
+                                },
+                                MtCtx(Icons.Filled.ContentCopy, if (index == 0) "移动 ->" else "<- 移动", enabled = writableArchive) {
+                                    if (!wasSelected) actions.onSelectOnly(index, path)
+                                    actions.onTransfer(true); contextPath = null
+                                },
+                                MtCtx(Icons.Filled.Unarchive, if (index == 0) "解压 ->" else "<- 解压", enabled = true) {
+                                    if (!wasSelected) actions.onSelectOnly(index, path)
+                                    actions.onExtract(); contextPath = null
+                                },
+                                MtCtx(Icons.Filled.Unarchive, "解压到当前", enabled = true) {
+                                    if (!wasSelected) actions.onSelectOnly(index, path)
+                                    actions.onExtractHere(); contextPath = null
+                                },
+                                MtCtx(Icons.Filled.Delete, "删除", enabled = writableArchive) {
+                                    if (!wasSelected) actions.onSelectOnly(index, path)
+                                    deleteTarget = path; contextPath = null
+                                },
+                                MtCtx(Icons.Filled.MoreVert, "打开方式...", enabled = true) {
+                                    actions.onOpenEditor(path); contextPath = null
+                                },
+                            )
+                        } else {
+                            mutableListOf(
+                                MtCtx(Icons.Filled.ContentCopy, if (index == 0) "复制 ->" else "<- 复制", enabled = true) {
+                                    if (!wasSelected) actions.onSelectOnly(index, path)
+                                    actions.onTransfer(false); contextPath = null
+                                },
+                                MtCtx(Icons.Filled.ContentCopy, if (index == 0) "移动 ->" else "<- 移动", enabled = true) {
+                                    if (!wasSelected) actions.onSelectOnly(index, path)
+                                    actions.onTransfer(true); contextPath = null
+                                },
+                                MtCtx(Icons.Filled.Delete, "删除", enabled = true) {
+                                    if (!wasSelected) actions.onSelectOnly(index, path)
+                                    deleteTarget = path; contextPath = null
+                                },
+                                MtCtx(Icons.Filled.Edit, "重命名", enabled = true) {
+                                    renameTarget = path
+                                    renameInput = path.substringAfterLast('/')
+                                    contextPath = null
+                                },
+                                MtCtx(Icons.Filled.ZoomOutMap, "压缩", enabled = true) {
+                                    // The long-pressed target may not be in the selection; carry
+                                    // its path explicitly instead of relying on a delayed state update.
+                                    compressTargets = if (wasSelected) pane.selected.toList() else listOf(path)
+                                    val base = path.substringAfterLast('/')
+                                    compressName = base.substringBeforeLast('.').ifBlank { base }
+                                    compressFormat = CompressFormat.ZIP
+                                    contextPath = null
+                                },
+                                MtCtx(Icons.Filled.Info, "属性", enabled = true) {
+                                    infoTarget = path
+                                    val octal = FileManagerRepository.symbolicToOctal(
+                                        pane.entries.firstOrNull { it.path == path }?.mode.orEmpty()
+                                    ) ?: "0755"
+                                    infoModeInput = octal
+                                    val checks = FileManagerRepository.checksFromOctal(octal)
+                                    permRead = checks.read.copyOf()
+                                    permWrite = checks.write.copyOf()
+                                    permExec = checks.execute.copyOf()
+                                    permSuid = checks.setUid
+                                    permSgid = checks.setGid
+                                    permSticky = checks.sticky
+                                    infoModeRecursive = false
+                                    contextPath = null
+                                },
+                                MtCtx(Icons.Filled.Unarchive, if (index == 0) "解压 ->" else "<- 解压", enabled = true) {
+                                    if (!wasSelected) actions.onSelectOnly(index, path)
+                                    actions.onExtract(); contextPath = null
+                                },
+                                MtCtx(Icons.Filled.Unarchive, "解压到当前", enabled = true) {
+                                    if (!wasSelected) actions.onSelectOnly(index, path)
+                                    actions.onExtractHere(); contextPath = null
+                                },
+                                MtCtx(Icons.Filled.MoreVert, "打开方式...", enabled = true) {
+                                    actions.onOpenEditor(path); contextPath = null
+                                },
+                                MtCtx(Icons.Filled.Share, "分享", enabled = true) {
+                                    val candidates = if (wasSelected) pane.selected.toList() else listOf(path)
+                                    shareScope.launch(Dispatchers.IO) {
+                                        val hasVirtual = candidates.any { FileViewerRepository.parseArchiveVirtual(it) != null }
+                                        val files = candidates.filterNot {
+                                            FileViewerRepository.parseArchiveVirtual(it) != null ||
+                                                FileManagerRepository.isDirectory(it)
                                         }
-                                    } else {
-                                        val uris = runCatching { prepareShareUris(context, files) }
-                                            .getOrDefault(emptyList())
-                                        withContext(Dispatchers.Main) { launchShare(context, files, uris) }
+                                        if (files.isEmpty()) {
+                                            withContext(Dispatchers.Main) {
+                                                val tip = if (hasVirtual) "压缩包内文件请先解压后分享" else "文件夹请先压缩后分享"
+                                                Toast.makeText(context, tip, Toast.LENGTH_SHORT).show()
+                                            }
+                                        } else {
+                                            val uris = runCatching { prepareShareUris(context, files) }
+                                                .getOrDefault(emptyList())
+                                            withContext(Dispatchers.Main) { launchShare(context, files, uris) }
+                                        }
                                     }
-                                }
-                                contextPath = null
-                            },
-                            MtCtx(Icons.Filled.Bookmark, if (state.bookmarks.any { it.path == path }) "取消书签" else "添加书签", enabled = true) {
-                                actions.onToggleBookmark(path); contextPath = null
-                            },
-                            MtCtx(Icons.Filled.Home, "设为首页", enabled = true) {
-                                val target = pane.entries.firstOrNull { it.path == path }
-                                val home = if (target?.isDirectory == true) path
-                                    else path.substringBeforeLast('/').ifBlank { "/" }
-                                actions.onSetHome(index, home)
-                                contextPath = null
-                            },
-                        )
-                        if (FileManagerRepository.isApkPath(path)) {
+                                    contextPath = null
+                                },
+                                MtCtx(Icons.Filled.Bookmark, if (state.bookmarks.any { it.path == path }) "取消书签" else "添加书签", enabled = true) {
+                                    actions.onToggleBookmark(path); contextPath = null
+                                },
+                                MtCtx(Icons.Filled.Home, "设为首页", enabled = true) {
+                                    val target = pane.entries.firstOrNull { it.path == path }
+                                    val home = if (target?.isDirectory == true) path
+                                        else path.substringBeforeLast('/').ifBlank { "/" }
+                                    actions.onSetHome(index, home)
+                                    contextPath = null
+                                },
+                            )
+                        }
+                        if (!inArchive && FileManagerRepository.isApkPath(path)) {
                             rows.add(0, MtCtx(Icons.Filled.Android, "安装 APK", enabled = true) {
                                 if (!wasSelected) actions.onSelectOnly(index, path)
                                 actions.onInstallApk(path); contextPath = null
@@ -1530,7 +1555,7 @@ internal fun PaneMaterial(
                 titleContentColor = dialogText(),
                 textContentColor = dialogText(),
                 title = { Text("删除") },
-                text = { Text("确定删除「${target.substringAfterLast('/')}」吗？此操作不可恢复。") },
+                text = { Text("确定删除「${ArchiveOperations.displayEntryName(target)}」吗？此操作不可恢复。") },
                 confirmButton = {
                     TextButton(onClick = {
                         actions.onDelete()
@@ -1815,6 +1840,7 @@ private fun FileRowMaterial(
     selected: Boolean,
     selectionMode: Boolean,
     active: Boolean,
+    pickMode: Boolean,
     actions: FileManagerActions,
     onScript: (String) -> Unit,
     onApk: (String) -> Unit,
@@ -1825,9 +1851,12 @@ private fun FileRowMaterial(
     var dragX by remember { mutableFloatStateOf(0f) }
     val openEntry = {
         actions.onActivePane(paneIndex)
-        if (entry.isDirectory) actions.onNavigate(paneIndex, entry.path)
-        else if ((isShellScriptEntry(entry) || isElfFile(entry.path)) && !entry.path.contains('\u0000')) onScript(entry.path)
-        else actions.onOpenEditor(entry.path)
+        when (resolveEntryTapAction(entry, pickMode, ::isElfFile)) {
+            EntryTapAction.NAVIGATE_DIR -> actions.onNavigate(paneIndex, entry.path)
+            EntryTapAction.PICK_FILE -> actions.onOpenEditor(entry.path)
+            EntryTapAction.RUN_SCRIPT -> onScript(entry.path)
+            EntryTapAction.OPEN_FILE -> actions.onOpenEditor(entry.path)
+        }
     }
     Box(
         modifier = Modifier
@@ -1941,7 +1970,10 @@ internal fun ActionBarMaterial(
             ),
             style = MaterialTheme.typography.labelSmall,
             color = toolPrimaryColor(),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { actions.onPaste() }
+                .padding(horizontal = 12.dp, vertical = 2.dp),
         )
     }
     // MT Manager's file-manager action bar: back, forward, new, swap panes and up.

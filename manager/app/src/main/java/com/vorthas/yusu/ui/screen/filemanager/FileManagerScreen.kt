@@ -127,27 +127,29 @@ fun FileManagerScreen(
     fun open(pane: Int, path: String) {
         val virtual = FileViewerRepository.parseArchiveVirtual(path)
         if (virtual != null) {
-            // A file inside an archive: extract it to cache, then open the real file.
+            // A file inside an archive: extract it to cache, then pick or preview the real file.
             val (archive, entry) = virtual
             val display = entry.substringAfterLast('/')
             scope.launch(Dispatchers.IO) {
                 val extracted = runCatching { FileViewerRepository.extractEntry(archive, entry, ksuApp.cacheDir) }
                     .getOrNull()
                 withContext(Dispatchers.Main) {
-                    if (extracted != null) navigator.push(Route.TextEditor(extracted.path, displayName = display))
-                    else Toast.makeText(context, "无法预览该条目", Toast.LENGTH_SHORT).show()
+                    if (extracted != null) {
+                        if (pickMode) onPick(extracted.path)
+                        else navigator.push(Route.TextEditor(extracted.path, displayName = display))
+                    } else {
+                        Toast.makeText(context, "无法预览该条目", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             return
         }
         val target = resolve(path)
-        if (pickMode && !FileManagerRepository.isDirectory(target)) {
-            // Upload picker: hand the real file back to the calling app.
-            onPick(target)
-            return
-        }
         if (FileManagerRepository.isDirectory(target)) {
             viewModel.navigate(pane, target)
+        } else if (pickMode) {
+            // Upload picker: hand the real file back to the calling app (never execute/install/open).
+            onPick(target)
         } else if (FileManagerRepository.isApkPath(target)) {
             // MT style: tapping an APK shows the install dialog, not the archive browser.
             apkTarget = target
