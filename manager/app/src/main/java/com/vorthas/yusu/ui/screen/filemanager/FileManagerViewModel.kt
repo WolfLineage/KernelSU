@@ -8,6 +8,7 @@ import com.vorthas.yusu.data.filemanager.FileEntry
 import com.vorthas.yusu.data.filemanager.FileManagerRepository
 import com.vorthas.yusu.data.filemanager.FileViewerRepository
 import com.vorthas.yusu.data.filemanager.HomePathRepository
+import com.vorthas.yusu.data.filemanager.NativeCancelToken
 import com.vorthas.yusu.ksuApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -417,10 +418,12 @@ class FileManagerViewModel : ViewModel() {
 
     /** Set by the dialog's Cancel button; checked between archive entries. */
     private val operationCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val activeCancelToken = java.util.concurrent.atomic.AtomicReference<NativeCancelToken?>(null)
 
     /** Request cooperative cancellation; the current entry is rolled back by the repository. */
     fun cancelOperation() {
         operationCancelled.set(true)
+        activeCancelToken.get()?.cancel()
         val compressing = _state.value.operation?.kind == FileOperationKind.COMPRESS
         _state.update { it.copy(operation = null) }
         message(
@@ -469,23 +472,32 @@ class FileManagerViewModel : ViewModel() {
             }
             var failure: String? = null
             val result = runCatching {
-                FileManagerRepository.compress(
-                    sources = sources,
-                    archivePath = archivePath,
-                    format = format,
-                    cancelled = { operationCancelled.get() },
-                    onTotal = { totalFiles ->
-                        _state.update { state ->
-                            state.operation?.copy(total = totalFiles.coerceAtLeast(1))
-                                ?.let { state.copy(operation = it) } ?: state
-                        }
-                    },
-                    onProgress = { done ->
-                        _state.update { state ->
-                            state.operation?.copy(current = done)?.let { state.copy(operation = it) } ?: state
-                        }
-                    },
-                )
+                NativeCancelToken().use { token ->
+                    activeCancelToken.set(token)
+                    if (operationCancelled.get()) token.cancel()
+                    try {
+                        FileManagerRepository.compress(
+                            sources = sources,
+                            archivePath = archivePath,
+                            format = format,
+                            cancelled = { operationCancelled.get() },
+                            cancelToken = token,
+                            onTotal = { totalFiles ->
+                                _state.update { state ->
+                                    state.operation?.copy(total = totalFiles.coerceAtLeast(1))
+                                        ?.let { state.copy(operation = it) } ?: state
+                                }
+                            },
+                            onProgress = { done ->
+                                _state.update { state ->
+                                    state.operation?.copy(current = done)?.let { state.copy(operation = it) } ?: state
+                                }
+                            },
+                        )
+                    } finally {
+                        activeCancelToken.compareAndSet(token, null)
+                    }
+                }
             }.onFailure {
                 FileManagerRepository.logFailure("compress $archivePath", it)
                 failure = it.message
@@ -563,28 +575,41 @@ class FileManagerViewModel : ViewModel() {
         var files = 0
         var failed = 0
         var firstError: String? = null
-        for (index in archives.indices) {
-            val archive = archives[index]
-            _state.update {
-                it.copy(operation = FileOperation(
-                    label = ksuApp.getString(
-                        com.vorthas.yusu.R.string.fm_extracting_item,
-                        index + 1, archives.size, archive.substringAfterLast('/'),
-                    ),
-                    current = index + 1, total = archives.size,
-                    kind = FileOperationKind.EXTRACT,
-                ))
-            }
-            val result = runCatching {
-                FileManagerRepository.extract(archive, dir) { operationCancelled.get() }
-            }
-                .onFailure {
-                    FileManagerRepository.logFailure("extract $archive", it)
-                    if (firstError == null) firstError = it.message
+        NativeCancelToken().use { token ->
+            activeCancelToken.set(token)
+            if (operationCancelled.get()) token.cancel()
+            try {
+                for (index in archives.indices) {
+                    val archive = archives[index]
+                    _state.update {
+                        it.copy(operation = FileOperation(
+                            label = ksuApp.getString(
+                                com.vorthas.yusu.R.string.fm_extracting_item,
+                                index + 1, archives.size, archive.substringAfterLast('/'),
+                            ),
+                            current = index + 1, total = archives.size,
+                            kind = FileOperationKind.EXTRACT,
+                        ))
+                    }
+                    val result = runCatching {
+                        FileManagerRepository.extract(
+                            archivePath = archive,
+                            target = dir,
+                            cancelled = { operationCancelled.get() },
+                            cancelToken = token,
+                        )
+                    }
+                        .onFailure {
+                            FileManagerRepository.logFailure("extract $archive", it)
+                            if (firstError == null) firstError = it.message
+                        }
+                        .getOrNull()
+                    if (result == null) failed++ else files += result.files
+                    if (operationCancelled.get()) break
                 }
-                .getOrNull()
-            if (result == null) failed++ else files += result.files
-            if (operationCancelled.get()) break
+            } finally {
+                activeCancelToken.compareAndSet(token, null)
+            }
         }
         if (operationCancelled.get()) {
             if (files > 0) refreshPanes.distinct().forEach(::refresh)

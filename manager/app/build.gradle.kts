@@ -218,8 +218,8 @@ dependencies {
 
     implementation(libs.appiconloader)
 
+    // retained for ScriptPackage Unix-mode ZIP validation
     implementation(libs.commons.compress)
-    implementation(libs.xz)
 
     testImplementation(libs.junit)
 }

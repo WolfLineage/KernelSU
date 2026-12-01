@@ -21,8 +21,8 @@ miuix = "0.9.4"
 okhttp = "5.5.0"
 hiddenapibypass = "6.1"
 appiconloader = "1.5.0"
+# retained for ScriptPackage Unix-mode ZIP validation
 commons-compress = "1.28.0"
-xz = "1.12"
 
 [plugins]
 agp-app = { id = "com.android.application", version.ref = "agp" }
@@ -87,5 +87,5 @@ material-kolor = { group = "com.materialkolor", name = "material-kolor", version
 
 appiconloader = { module = "me.zhanghai.android.appiconloader:appiconloader", version.ref = "appiconloader" }
 
+# retained for ScriptPackage Unix-mode ZIP validation
 commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commons-compress" }
-xz = { module = "org.tukaani:xz", version.ref = "xz" }
