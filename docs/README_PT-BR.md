@@ -2,13 +2,13 @@
 
 # KernelSU
 
-<img src="https://kernelsu.org/logo.png" style="width: 96px;" alt="logo">
+<img src="./logo.png" style="width: 96px;" alt="logo">
 
 Uma solução root baseada em kernel para dispositivos Android.
 
 [![Latest release](https://img.shields.io/github/v/release/WolfLineage/KernelSU?label=Release&logo=github)](https://github.com/WolfLineage/KernelSU/releases/latest)
 [![Weblate](https://img.shields.io/badge/Localização-Weblate-teal?logo=weblate)](https://hosted.weblate.org/engage/kernelsu)
-[![Channel](https://img.shields.io/badge/Seguir-Telegram-blue.svg?logo=telegram)](https://t.me/KernelSU)
+[![Channel](https://img.shields.io/badge/Seguir-Telegram-blue.svg?logo=telegram)](https://t.me/Yeaa886)
 [![License: GPL v2](https://img.shields.io/badge/Licença-GPL%20v2-orange.svg?logo=gnu)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
 [![GitHub License](https://img.shields.io/github/license/WolfLineage/KernelSU?logo=gnu)](/LICENSE)
 
@@ -41,7 +41,7 @@ Para contribuir com a tradução do KernelSU ou aprimorar traduções existentes
 
 ## Discussão
 
-- Telegram: [@KernelSU](https://t.me/KernelSU)
+- Telegram: [@KernelSU](https://t.me/Yeaa886)
 
 ## Segurança
 

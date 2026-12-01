@@ -1,65 +1,62 @@
 **English** | [Español](README_ES.md) | [简体中文](README_CN.md) | [繁體中文](README_TW.md) | [日本語](README_JP.md) | [한국어](README_KR.md) | [Polski](README_PL.md) | [Português (Brasil)](README_PT-BR.md) | [Türkçe](README_TR.md) | [Русский](README_RU.md) | [Tiếng Việt](README_VI.md) | [Indonesia](README_ID.md) | [עברית](README_IW.md) | [हिंदी](README_IN.md) | [Italiano](README_IT.md)
 
-# KernelSU
+# YuSU
 
-<img src="https://kernelsu.org/logo.png" style="width: 96px;" alt="logo">
+<img src="./logo.png" width="108" alt="YuSU logo">
 
-A kernel-based root solution for Android devices.
+A kernel-based Android root solution forked from KernelSU, enhanced with a shared Rust core, timing-hardened SELinux stealth, built-in SuSFS/ReSuSFS configuration, dual-pane Root File Manager & Terminal, and a full `.fpt` Theme Store engine.
 
 [![Latest release](https://img.shields.io/github/v/release/WolfLineage/KernelSU?label=Release&logo=github)](https://github.com/WolfLineage/KernelSU/releases/latest)
-[![Weblate](https://img.shields.io/badge/Localization-Weblate-teal?logo=weblate)](https://hosted.weblate.org/engage/kernelsu)
-[![Channel](https://img.shields.io/badge/Follow-Telegram-blue.svg?logo=telegram)](https://t.me/KernelSU)
-[![License: GPL v2](https://img.shields.io/badge/License-GPL%20v2-orange.svg?logo=gnu)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
+[![Telegram](https://img.shields.io/badge/Follow-Telegram-blue.svg?logo=telegram)](https://t.me/Yeaa886)
+[![License: GPL v2](https://img.shields.io/badge/Kernel-GPL%20v2-orange.svg?logo=gnu)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
 [![GitHub License](https://img.shields.io/github/license/WolfLineage/KernelSU?logo=gnu)](/LICENSE)
 
 ## Features
 
-1. Kernel-based `su` and root access management.
-2. Module system based on [metamodules](https://kernelsu.org/guide/metamodule.html): Pluggable infrastructure for systemless modifications.
-3. [App Profile](https://kernelsu.org/guide/app-profile.html): Lock up the root power in a cage.
+- **Kernel-based `su` & App Profile**: Fine-grained per-app root profiles, mount-namespace isolation, and cumulative umount policies.
+- **Timing-hardened `selinux_hide`**: Callsite-hook SELinux context filtering with near-native lookup latency and SID-safe `/access` checks.
+- **Shared Rust Core (`ksu-core` / `libyscore.so`)**: Unified Rust JNI/FFI engine powering Manager supercalls, PTY terminal, OTA payload / Boot KMI detection, and multi-format archive operations (ZIP / TAR / 7Z / GZ / BZ2 / XZ).
+- **Built-in SuSFS / ReSuSFS**: Native LKM management and hiding configuration directly inside the Manager.
+- **Dual-pane Root File Manager & Terminal**: MT2-style dual-pane browsing, direct copy/move/extract inside archives, third-party file picker support, and an integrated interactive root shell.
+- **Theme Store & `.fpt` Customization**: Online theme store, multi-page wallpapers & live video backgrounds, work-card surfaces, custom fonts, audio feedback, custom navigation icons, and Material 3 / Miuix dual UI modes.
+- **Module & Metamodule Ecosystem**: Full support for KernelSU modules and pluggable metamodules.
 
-## Compatibility state
+## Compatibility
 
-KernelSU officially supports Android GKI 2.0 devices (kernel 5.10+). Older kernels (4.14+) are also supported, but the kernel will need to be built manually.
+YuSU supports Android GKI 2.0 devices (`android12-5.10` through `android17-6.18`, LKM and GKI builds) across `arm64-v8a`, `x86_64`, and `riscv64`.
 
-With this, WSA, ChromeOS, and container-based Android are all supported.
+## Usage & Documentation
 
-Currently, the `arm64-v8a` and `x86_64` architectures are supported.
-
-> [!CAUTION]
-> Recent kernel versions have implemented a breaking change causing KernelSU to fail and potentially trigger a kernel panic on `x86_64`! Check the website for more info!
-
-## Usage
-
-- [Installation](https://kernelsu.org/guide/installation.html)
-- [How to build](https://kernelsu.org/guide/how-to-build.html)
-- [Official website](https://kernelsu.org/)
-
-## Translation
-
-To help translate KernelSU, we no longer accept translation contributions via Weblate. All translations are now handled using LLMs.
-
-If you would like to add support for a new language, feel free to open a PR. Please note that modifications to existing English and Chinese translations are not accepted.
+- [Releases & Downloads](https://github.com/WolfLineage/KernelSU/releases/latest)
+- [Documentation (`website/docs`)](/website/docs/)
+- [Source Repository](https://github.com/WolfLineage/KernelSU)
 
 ## Discussion
 
-- Telegram: [@KernelSU](https://t.me/KernelSU)
+- Telegram: [@Yeaa886](https://t.me/Yeaa886)
+- GitHub: [WolfLineage/KernelSU](https://github.com/WolfLineage/KernelSU)
 
 ## Security
 
-For information on reporting security vulnerabilities in KernelSU, see [SECURITY.md](/SECURITY.md).
+For reporting security vulnerabilities, please see [SECURITY.md](/SECURITY.md).
 
 ## License
 
 - Files under the `kernel` directory are [GPL-2.0-only](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html).
 - All other parts except the `kernel` directory are [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html).
 
-## Credits
+## Author & Credits
 
-- [KernelSU](https://github.com/tiann/KernelSU): Upstream kernel-based root solution that YuSU is forked from.
-- [FinaSU](https://github.com/LyraVoid/FinaSU) / [FolkPatch](https://github.com/LyraVoid/FolkPatch): Upstream GPL-3.0 theme store and wallpaper engine.
+### Maintainers
+- **Author**: 屿上星
+- **Special Thanks Contributor**: 苦涩 ([kusesad-1122](https://github.com/kusesad-1122))
+
+### Open Source Acknowledgements
+- [KernelSU](https://github.com/tiann/KernelSU): Official upstream kernel-based root solution that YuSU is forked from.
+- [FinaSU](https://github.com/LyraVoid/FinaSU): Upstream GPL-3.0 theme store and UI customization engine.
+- [FolkPatch](https://github.com/LyraVoid/FolkPatch): Upstream GPL-3.0 `.fpt` theme package and wallpaper surface specification.
 - [ReSuSFS](https://github.com/ahmed-alnassif/ReSuSFS): Upstream GPL-3.0 SuSFS configuration and hiding rules engine.
-- [Kernel-Assisted Superuser](https://git.zx2c4.com/kernel-assisted-superuser/about/): The KernelSU idea.
-- [Magisk](https://github.com/topjohnwu/Magisk): The powerful root tool.
+- [Kernel-Assisted Superuser](https://git.zx2c4.com/kernel-assisted-superuser/about/): The original KernelSU idea.
+- [Magisk](https://github.com/topjohnwu/Magisk): The powerful Android root toolkit.
 - [genuine](https://github.com/brevent/genuine/): APK v2 signature validation.
-- [Diamorphine](https://github.com/m0nad/Diamorphine): Some rootkit skills.
+- [Diamorphine](https://github.com/m0nad/Diamorphine): Rootkit techniques.
