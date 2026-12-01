@@ -2,13 +2,13 @@
 
 # KernelSU
 
-<img src="https://kernelsu.org/logo.png" style="width: 96px;" alt="logo">
+<img src="./logo.png" style="width: 96px;" alt="logo">
 
 Giải pháp root thông qua thay đổi trên Kernel hệ điều hành cho các thiết bị Android.
 
 [![Latest release](https://img.shields.io/github/v/release/WolfLineage/KernelSU?label=Release&logo=github)](https://github.com/WolfLineage/KernelSU/releases/latest)
 [![Weblate](https://img.shields.io/badge/Localization-Weblate-teal?logo=weblate)](https://hosted.weblate.org/engage/kernelsu)
-[![Channel](https://img.shields.io/badge/Follow-Telegram-blue.svg?logo=telegram)](https://t.me/KernelSU)
+[![Channel](https://img.shields.io/badge/Follow-Telegram-blue.svg?logo=telegram)](https://t.me/Yeaa886)
 [![License: GPL v2](https://img.shields.io/badge/License-GPL%20v2-orange.svg?logo=gnu)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
 [![GitHub License](https://img.shields.io/github/license/WolfLineage/KernelSU?logo=gnu)](/LICENSE)
 
@@ -41,7 +41,7 @@ Nếu bạn muốn hỗ trợ dịch KernelSU sang một ngôn ngữ khác hoặ
 
 ## Thảo luận
 
-- Telegram: [@KernelSU](https://t.me/KernelSU)
+- Telegram: [@KernelSU](https://t.me/Yeaa886)
 
 ## Giấy phép
 
