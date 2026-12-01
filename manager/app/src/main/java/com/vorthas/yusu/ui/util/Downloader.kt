@@ -57,7 +57,7 @@ fun checkNewVersion(): LatestVersionInfo {
     // upstream tiann/KernelSU here compares two unrelated release lines and makes the
     // "new version available" card stick forever (and can offer an incompatible APK).
     // Always check this fork's own releases instead.
-    val url = "https://api.github.com/repos/WolfLineage/KernelSU/releases/latest"
+    val url = "https://api.github.com/repos/WolfLineage/YuSU/releases/latest"
     // default null value if failed
     val defaultValue = LatestVersionInfo()
     runCatching {
