@@ -4,6 +4,7 @@
 package com.vorthas.yusu.data.themestore
 
 import android.content.Context
+import android.util.Log
 import com.vorthas.yusu.BuildConfig
 import com.vorthas.yusu.ksuApp
 import java.io.File
@@ -11,8 +12,9 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +24,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -31,8 +36,8 @@ import org.json.JSONObject
  *
  * The `.fpt` payload counts for 70% of the progress and the `Theme.webp` preview for the remaining
  * 30%; the preview failing is not fatal. Downloads support mirror failover (`downloadMirrors`),
- * optional SHA-256 verification (`downloadSha256`), pause/resume (HTTP `Range`), cancellation, and
- * `theme_meta.json` persistence for offline listing.
+ * optional SHA-256 verification (`downloadSha256`), pause/resume (HTTP `Range`), immediate socket
+ * cancellation, and `theme_meta.json` persistence for offline listing.
  */
 class ThemeDownloader(
     private val context: Context,
@@ -43,8 +48,11 @@ class ThemeDownloader(
         val baseBuilder = runCatching { ksuApp.okhttpClient.newBuilder() }
             .getOrElse { OkHttpClient.Builder() }
         baseBuilder
-            .connectTimeout(DOWNLOAD_TIMEOUT_SEC, TimeUnit.SECONDS)
-            .readTimeout(DOWNLOAD_TIMEOUT_SEC, TimeUnit.SECONDS)
+            // Large .fpt binaries must bypass the 10 MiB OkHttp response cache.
+            .cache(null)
+            .connectTimeout(CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .readTimeout(READ_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .writeTimeout(READ_TIMEOUT_SEC, TimeUnit.SECONDS)
             .build()
     }
 
@@ -71,13 +79,17 @@ class ThemeDownloader(
     fun getProgress(themeId: String): DownloadProgress? = _downloadProgress.value[themeId]
 
     fun pauseDownload(themeId: String) {
-        downloadTasks[themeId]?.isPaused = true
+        downloadTasks[themeId]?.let { task ->
+            task.isPaused = true
+            task.cancelActiveCall()
+        }
     }
 
     suspend fun cancelDownload(themeId: String) {
         val task = downloadTasks.remove(themeId)
-        // Signal first so the running writer stops at its next chunk, then drop the partial files.
+        // Signal and abort any in-flight OkHttp socket immediately so semaphore permits are freed.
         task?.isCancelled = true
+        task?.cancelActiveCall()
         if (task != null) {
             val dir = getThemePath(task.theme.author, task.theme.name)
             if (dir.exists()) dir.deleteRecursively()
@@ -93,92 +105,140 @@ class ThemeDownloader(
             return@flow
         }
 
-        semaphore.acquire()
-        try {
-            val candidates = buildCandidateDownloadUrls(theme)
-            if (candidates.isEmpty()) {
-                emit(DownloadProgress(themeId, 0f, 0f, 0f, DownloadStatus.FAILED, "Invalid download URL"))
-                return@flow
-            }
-
-            val task = existing ?: DownloadTask(theme).also { downloadTasks[themeId] = it }
-            task.isPaused = false
-
-            updateProgress(themeId, 0f, 0f, 0f, DownloadStatus.DOWNLOADING)
+        val candidates = buildCandidateDownloadUrls(theme)
+        if (candidates.isEmpty()) {
+            updateProgress(themeId, 0f, 0f, 0f, DownloadStatus.FAILED, "Invalid download URL")
             emit(_downloadProgress.value.getValue(themeId))
+            return@flow
+        }
 
-            val targetFile = getThemeFilePath(theme.author, theme.name)
-            val expectedSha256 = normalizeSha256(theme.downloadSha256)
-            var themeResult = DownloadFileResult(false, "Download failed")
+        val task = existing ?: DownloadTask(theme).also { downloadTasks[themeId] = it }
+        task.isPaused = false
+        task.isCancelled = false
 
-            for ((index, candidateUrl) in candidates.withIndex()) {
-                if (index > 0) {
-                    updateProgress(themeId, 0f, 0f, 0f, DownloadStatus.RETRYING)
+        updateProgress(themeId, 0f, 0f, 0f, DownloadStatus.DOWNLOADING)
+        emit(_downloadProgress.value.getValue(themeId))
+
+        semaphore.withPermit {
+            try {
+                val targetFile = getThemeFilePath(theme.author, theme.name)
+                val expectedSha256 = normalizeSha256(theme.downloadSha256)
+                var themeResult = DownloadFileResult(false, "Download failed")
+
+                // Rotate across mirrors each round so a slow/blocked host fails over quickly
+                // instead of stalling on one mirror for multiple retries.
+                outer@ for (round in 0 until MAX_ROUNDS) {
+                    if (round > 0) {
+                        delay(RETRY_DELAY_MS)
+                    }
+                    for ((index, candidateUrl) in candidates.withIndex()) {
+                        if (task.isCancelled) {
+                            themeResult = DownloadFileResult(false, "Download cancelled", cancelled = true)
+                            break@outer
+                        }
+                        if (task.isPaused) {
+                            themeResult = DownloadFileResult(false, paused = true)
+                            break@outer
+                        }
+                        if (round > 0 || index > 0) {
+                            updateProgress(themeId, 0f, 0f, 0f, DownloadStatus.RETRYING)
+                            emit(_downloadProgress.value.getValue(themeId))
+                        }
+                        themeResult = downloadSingleAttempt(
+                            url = candidateUrl,
+                            file = targetFile,
+                            task = task,
+                            isThemeFile = true,
+                            expectedSha256 = expectedSha256,
+                        ) { progress ->
+                            updateProgress(themeId, progress, 0f, progress * 0.7f, DownloadStatus.DOWNLOADING)
+                        }
+                        if (themeResult.success || themeResult.paused || themeResult.cancelled) {
+                            break@outer
+                        }
+                        Log.w(TAG, "Theme $themeId mirror failed ($candidateUrl): ${themeResult.error}")
+                    }
+                }
+
+                if (themeResult.cancelled || task.isCancelled) {
+                    downloadTasks.remove(themeId)
+                    return@withPermit
+                }
+                if (themeResult.paused || task.isPaused) {
+                    updateProgress(themeId, 0f, 0f, 0f, DownloadStatus.PAUSED)
                     emit(_downloadProgress.value.getValue(themeId))
+                    return@withPermit
                 }
-                themeResult = downloadFileWithRetry(
-                    url = candidateUrl,
-                    file = targetFile,
-                    taskId = themeId,
-                    isThemeFile = true,
-                    expectedSha256 = expectedSha256,
-                ) { progress ->
-                    updateProgress(themeId, progress * 0.7f, 0f, progress * 0.7f, DownloadStatus.DOWNLOADING)
+                if (!themeResult.success) {
+                    updateProgress(themeId, 0f, 0f, 0f, DownloadStatus.FAILED, themeResult.error)
+                    emit(_downloadProgress.value.getValue(themeId))
+                    downloadTasks.remove(themeId)
+                    return@withPermit
                 }
-                if (themeResult.success || themeResult.paused || themeResult.cancelled) {
-                    break
-                }
-            }
 
-            if (themeResult.paused) {
-                updateProgress(themeId, 0f, 0f, 0f, DownloadStatus.PAUSED)
+                val previewUrl = normalizeStoreUrl(theme.previewUrl)
+                if (previewUrl.isNotBlank() && isSafeDownloadUrl(previewUrl)) {
+                    val previewResult = downloadFileWithRetry(
+                        url = previewUrl,
+                        file = getPreviewImagePath(theme.author, theme.name),
+                        task = task,
+                        isThemeFile = false,
+                        expectedSha256 = null,
+                    ) { progress ->
+                        updateProgress(themeId, 1f, progress, 0.7f + progress * 0.3f, DownloadStatus.DOWNLOADING)
+                    }
+                    if (previewResult.paused || task.isPaused) {
+                        updateProgress(themeId, 1f, 0f, 0.7f, DownloadStatus.PAUSED)
+                        emit(_downloadProgress.value.getValue(themeId))
+                        return@withPermit
+                    }
+                    // A failed preview is not fatal; the theme file is what matters.
+                }
+
+                saveThemeMetadata(theme)
+                updateProgress(themeId, 1f, 1f, 1f, DownloadStatus.COMPLETED)
                 emit(_downloadProgress.value.getValue(themeId))
-                return@flow
-            }
-            if (!themeResult.success) {
-                updateProgress(themeId, 0f, 0f, 0f, DownloadStatus.FAILED, themeResult.error)
-                emit(_downloadProgress.value.getValue(themeId))
-                // Drop the task so a later retry starts clean instead of reporting "already downloading".
                 downloadTasks.remove(themeId)
-                return@flow
-            }
-
-            val previewUrl = normalizeStoreUrl(theme.previewUrl)
-            if (previewUrl.isNotBlank() && isSafeDownloadUrl(previewUrl)) {
-                val previewResult = downloadFileWithRetry(
-                    url = previewUrl,
-                    file = getPreviewImagePath(theme.author, theme.name),
-                    taskId = themeId,
-                    isThemeFile = false,
-                    expectedSha256 = null,
-                ) { progress ->
-                    updateProgress(themeId, 1f, progress, 0.7f + progress * 0.3f, DownloadStatus.DOWNLOADING)
+            } catch (e: CancellationException) {
+                task.cancelActiveCall()
+                if (!task.isPaused) {
+                    downloadTasks.remove(themeId)
                 }
-                if (previewResult.paused) {
-                    updateProgress(themeId, 1f, 0f, 0.7f, DownloadStatus.PAUSED)
-                    emit(_downloadProgress.value.getValue(themeId))
-                    return@flow
-                }
-                // A failed preview is not fatal; the theme file is what matters.
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Theme $themeId download error", e)
+                updateProgress(theme.id, 0f, 0f, 0f, DownloadStatus.FAILED, describeException(e))
+                emit(_downloadProgress.value.getValue(theme.id))
+                downloadTasks.remove(theme.id)
+            } finally {
+                task.cancelActiveCall()
             }
-
-            saveThemeMetadata(theme)
-            updateProgress(themeId, 1f, 1f, 1f, DownloadStatus.COMPLETED)
-            emit(_downloadProgress.value.getValue(themeId))
-            downloadTasks.remove(themeId)
-        } catch (e: Exception) {
-            updateProgress(theme.id, 0f, 0f, 0f, DownloadStatus.FAILED, describeException(e))
-            emit(_downloadProgress.value.getValue(theme.id))
-            downloadTasks.remove(theme.id)
-        } finally {
-            semaphore.release()
         }
     }.flowOn(Dispatchers.IO)
 
     private suspend fun downloadFileWithRetry(
         url: String,
         file: File,
-        taskId: String,
+        task: DownloadTask,
+        isThemeFile: Boolean,
+        expectedSha256: String?,
+        onProgress: (Float) -> Unit,
+    ): DownloadFileResult {
+        var lastResult = DownloadFileResult(false, "Download failed")
+        for (attempt in 0 until MAX_ROUNDS) {
+            if (attempt > 0) delay(RETRY_DELAY_MS)
+            lastResult = downloadSingleAttempt(url, file, task, isThemeFile, expectedSha256, onProgress)
+            if (lastResult.success || lastResult.paused || lastResult.cancelled) {
+                return lastResult
+            }
+        }
+        return lastResult
+    }
+
+    private fun downloadSingleAttempt(
+        url: String,
+        file: File,
+        task: DownloadTask,
         isThemeFile: Boolean,
         expectedSha256: String?,
         onProgress: (Float) -> Unit,
@@ -187,50 +247,42 @@ class ThemeDownloader(
         // Download to a temp sibling first: a killed process then leaves a `.tmp` that the local
         // scanner ignores, instead of a half-written `.fpt` that looks installed.
         val temp = File(file.parentFile, file.name + TEMP_SUFFIX)
-        var lastError: String? = null
-        var attempt = 0
-        while (attempt < MAX_RETRIES) {
+        return try {
+            val expected = downloadOnce(url, temp, task, onProgress)
             try {
-                val expected = downloadOnce(url, temp, taskId, onProgress)
-                try {
-                    validateDownloadedFile(temp, isThemeFile, expected)
-                    if (isThemeFile && expectedSha256 != null) {
-                        val actual = computeSha256(temp)
-                        if (actual != expectedSha256) {
-                            throw Sha256MismatchException(
-                                "SHA-256 mismatch: expected $expectedSha256, got $actual",
-                            )
-                        }
+                validateDownloadedFile(temp, isThemeFile, expected)
+                if (isThemeFile && expectedSha256 != null) {
+                    val actual = computeSha256(temp)
+                    if (actual != expectedSha256) {
+                        throw Sha256MismatchException(
+                            "SHA-256 mismatch: expected $expectedSha256, got $actual",
+                        )
                     }
-                } catch (e: Exception) {
-                    temp.delete()
-                    if (isThemeFile && file.exists()) file.delete()
-                    throw e
                 }
-                commitDownload(temp, file)
-                return DownloadFileResult(true)
-            } catch (e: DownloadPausedException) {
-                // Keep the temp file so a resume can continue from its length.
-                return DownloadFileResult(false, paused = true)
-            } catch (e: Sha256MismatchException) {
-                // Fail fast on hash mismatch so downloadTheme can immediately try the next mirror.
+            } catch (e: Exception) {
                 temp.delete()
                 if (isThemeFile && file.exists()) file.delete()
-                return DownloadFileResult(false, error = describeException(e))
-            } catch (e: Exception) {
-                lastError = describeException(e)
-                attempt++
-                if (downloadTasks[taskId]?.isCancelled == true) {
-                    temp.delete()
-                    return DownloadFileResult(false, "Download cancelled", cancelled = true)
-                }
-                if (attempt < MAX_RETRIES) {
-                    delay(RETRY_DELAY_MS)
-                }
+                throw e
             }
+            commitDownload(temp, file)
+            DownloadFileResult(true)
+        } catch (_: DownloadPausedException) {
+            // Keep the temp file so a resume can continue from its length.
+            DownloadFileResult(false, paused = true)
+        } catch (e: Sha256MismatchException) {
+            temp.delete()
+            if (isThemeFile && file.exists()) file.delete()
+            DownloadFileResult(false, error = describeException(e))
+        } catch (e: Exception) {
+            if (task.isPaused) return DownloadFileResult(false, paused = true)
+            if (task.isCancelled) {
+                temp.delete()
+                return DownloadFileResult(false, "Download cancelled", cancelled = true)
+            }
+            // Drop partial temp file when switching mirrors so a mismatched mirror doesn't resume garbage.
+            if (temp.length() == 0L || isThemeFile) temp.delete()
+            DownloadFileResult(false, describeException(e))
         }
-        temp.delete()
-        return DownloadFileResult(false, lastError)
     }
 
     private fun commitDownload(temp: File, target: File) {
@@ -244,7 +296,7 @@ class ThemeDownloader(
     private fun downloadOnce(
         url: String,
         file: File,
-        taskId: String,
+        task: DownloadTask,
         onProgress: (Float) -> Unit,
     ): Long {
         ensureDirectory(file.parentFile ?: throw IOException("No parent directory for $file"))
@@ -258,38 +310,57 @@ class ThemeDownloader(
             requestBuilder.header("Range", "bytes=$downloadedBytes-")
         }
 
-        client.newCall(requestBuilder.build()).execute().use { response ->
-            if (response.code == 416 && downloadedBytes > 0) {
-                file.delete()
-            }
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+        val call = client.newCall(requestBuilder.build())
+        task.activeCall.set(call)
+        try {
+            if (task.isCancelled) throw IOException("Download cancelled")
+            if (task.isPaused) throw DownloadPausedException()
+            call.execute().use { response ->
+                if (response.code == 416 && downloadedBytes > 0) {
+                    file.delete()
+                }
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
 
-            val resume = response.code == 206 && downloadedBytes > 0
-            val contentLength = response.body.contentLength()
-            val total = if (contentLength > 0) {
-                if (resume) downloadedBytes + contentLength else contentLength
-            } else {
-                -1L
-            }
+                val resume = response.code == 206 && downloadedBytes > 0
+                val contentLength = response.body.contentLength()
+                val total = if (contentLength > 0) {
+                    if (resume) downloadedBytes + contentLength else contentLength
+                } else {
+                    -1L
+                }
 
-            FileOutputStream(file, resume).use { output ->
-                response.body.byteStream().use { input ->
-                    val buffer = ByteArray(BUFFER_SIZE)
-                    var written = if (resume) downloadedBytes else 0L
-                    while (true) {
-                        if (downloadTasks[taskId]?.isCancelled == true) throw IOException("Download cancelled")
-                        if (downloadTasks[taskId]?.isPaused == true) throw DownloadPausedException()
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        written += read
-                        val progress =
-                            if (total > 0) written.toFloat() / total else estimateUnknownProgress(written)
-                        onProgress(progress.coerceIn(0f, 1f))
+                FileOutputStream(file, resume).use { output ->
+                    response.body.byteStream().use { input ->
+                        val buffer = ByteArray(BUFFER_SIZE)
+                        var written = if (resume) downloadedBytes else 0L
+                        var lastEmitAt = 0L
+                        var lastProgress = -1f
+                        while (true) {
+                            if (task.isCancelled) throw IOException("Download cancelled")
+                            if (task.isPaused) throw DownloadPausedException()
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            written += read
+                            val progress = (
+                                if (total > 0) written.toFloat() / total else estimateUnknownProgress(written)
+                            ).coerceIn(0f, 1f)
+                            val now = System.nanoTime()
+                            if (lastProgress < 0f || progress >= 1f ||
+                                (now - lastEmitAt) >= PROGRESS_THROTTLE_NS ||
+                                (progress - lastProgress) >= 0.01f
+                            ) {
+                                lastEmitAt = now
+                                lastProgress = progress
+                                onProgress(progress)
+                            }
+                        }
                     }
                 }
+                return total
             }
-            return total
+        } finally {
+            task.activeCall.compareAndSet(call, null)
         }
     }
 
@@ -352,6 +423,11 @@ class ThemeDownloader(
     private class DownloadTask(val theme: RemoteTheme) {
         @Volatile var isCancelled = false
         @Volatile var isPaused = false
+        val activeCall = AtomicReference<Call?>(null)
+
+        fun cancelActiveCall() {
+            activeCall.getAndSet(null)?.cancel()
+        }
     }
 
     private class DownloadPausedException : IOException("Download paused")
@@ -359,14 +435,17 @@ class ThemeDownloader(
     private class Sha256MismatchException(message: String) : IOException(message)
 
     private companion object {
+        const val TAG = "ThemeDownloader"
         const val THEMES_DIR_NAME = "themes"
         const val META_FILE_NAME = "theme_meta.json"
         const val PREVIEW_FILE_NAME = "Theme.webp"
-        const val DOWNLOAD_TIMEOUT_SEC = 300L
-        const val BUFFER_SIZE = 8192
-        const val MAX_RETRIES = 3
-        const val RETRY_DELAY_MS = 2000L
+        const val CONNECT_TIMEOUT_SEC = 15L
+        const val READ_TIMEOUT_SEC = 25L
+        const val BUFFER_SIZE = 32 * 1024
+        const val MAX_ROUNDS = 2
+        const val RETRY_DELAY_MS = 1500L
         const val MAX_CONCURRENT = 3
+        const val PROGRESS_THROTTLE_NS = 60_000_000L
         const val TEMP_SUFFIX = ".tmp"
     }
 }
@@ -386,14 +465,24 @@ internal fun buildCandidateDownloadUrls(
     primaryUrl: String,
     mirrors: List<String>,
 ): List<String> {
-    val result = LinkedHashSet<String>()
+    val preferred = LinkedHashSet<String>()
+    val others = LinkedHashSet<String>()
     for (raw in listOf(primaryUrl) + mirrors) {
         val normalized = normalizeStoreUrl(raw)
-        if (normalized.isNotBlank() && isSafeStoreUrl(normalized)) {
-            result += normalized
+        if (normalized.isBlank() || !isSafeStoreUrl(normalized)) continue
+        val host = normalized.substringAfter("://", "")
+            .substringBefore('/').substringBefore('?').substringBefore('#')
+            .substringAfter('@').substringBefore(':')
+        // Prefer the store mirror the user already reached over github.com which often stalls.
+        if (host.equals("folk.mysqil.com", ignoreCase = true) ||
+            host.endsWith(".folk.mysqil.com", ignoreCase = true)
+        ) {
+            preferred += normalized
+        } else {
+            others += normalized
         }
     }
-    return result.toList()
+    return (preferred + others).toList()
 }
 
 internal fun normalizeSha256(raw: String?): String? {

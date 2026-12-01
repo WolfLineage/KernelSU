@@ -638,10 +638,16 @@ private fun DownloadProgressDialog(
                     style = FolkType.Caption,
                 )
                 Spacer(Modifier.height(8.dp))
-                LinearWavyProgressIndicator(
-                    progress = { animatedFraction },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (fraction <= 0f && !paused) {
+                    LinearWavyProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    LinearWavyProgressIndicator(
+                        progress = { animatedFraction },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),

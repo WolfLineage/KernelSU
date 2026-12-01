@@ -85,21 +85,21 @@ class ThemeDownloadValidationTest {
     @Test
     fun buildCandidateDownloadUrlsOrdersNormalizesAndDeduplicates() {
         val candidates = buildCandidateDownloadUrls(
-            primaryUrl = "http://folk.mysqil.com/themes/a.fpt",
+            primaryUrl = "https://github.com/org/repo/releases/download/v1/a.fpt",
             mirrors = listOf(
-                "https://folk.mysqil.com/themes/a.fpt",
                 "https://github.com/org/repo/releases/download/v1/a.fpt",
+                "http://folk.mysqil.com/themes/a.fpt",
+                "https://folk.mysqil.com/themes/a.fpt",
                 "file:///data/local/tmp/evil.fpt",
                 "http://cdn.folk.mysqil.com/themes/a.fpt",
-                "https://github.com/org/repo/releases/download/v1/a.fpt",
                 "   ",
             ),
         )
         assertEquals(
             listOf(
                 "https://folk.mysqil.com/themes/a.fpt",
-                "https://github.com/org/repo/releases/download/v1/a.fpt",
                 "https://cdn.folk.mysqil.com/themes/a.fpt",
+                "https://github.com/org/repo/releases/download/v1/a.fpt",
             ),
             candidates,
         )
