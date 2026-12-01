@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DesignServices
 import androidx.compose.material.icons.rounded.Pin
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -72,13 +73,19 @@ import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.rememberDynamicColorScheme
 import com.vorthas.yusu.R
 import com.vorthas.yusu.ui.component.bottombar.useNavigationRail
+import com.vorthas.yusu.ui.component.material.ChromeEdge
+import com.vorthas.yusu.ui.component.material.WallpaperChromeZone
 import com.vorthas.yusu.ui.component.miuix.ScaleDialog
+import com.vorthas.yusu.ui.navigation3.LocalNavigator
+import com.vorthas.yusu.ui.navigation3.Route
 import com.vorthas.yusu.ui.theme.LocalEnableBlur
 import com.vorthas.yusu.ui.theme.keyColorOptions
 import com.vorthas.yusu.ui.util.BlurredBar
 import com.vorthas.yusu.ui.util.rememberBlurBackdrop
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -103,38 +110,47 @@ fun ColorPaletteScreenMiuix(
     state: ColorPaletteUiState,
     actions: ColorPaletteScreenActions,
 ) {
+    val navigator = LocalNavigator.current
     val scrollBehavior = MiuixScrollBehavior()
     val enableBlurState = LocalEnableBlur.current
     val backdrop = rememberBlurBackdrop(enableBlurState)
     val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val barColor = if (blurActive || wpTokens != null) Color.Transparent else colorScheme.surface
+    val cardColors = wpTokens?.let { CardDefaults.defaultColors(color = it.group.fill) } ?: CardDefaults.defaultColors()
     val uiState = state.uiState
     val currentColorMode = state.currentColorMode
     val isDark = currentColorMode.isDark || currentColorMode.isSystem && isSystemInDarkTheme()
 
     Scaffold(
+        containerColor = if (wpTokens != null) Color.Transparent else colorScheme.surface,
         topBar = {
-            BlurredBar(backdrop) {
-                TopAppBar(
-                    color = barColor,
-                    title = stringResource(R.string.settings_theme),
-                    navigationIcon = {
-                        IconButton(
-                            onClick = actions.onBack
-                        ) {
-                            val layoutDirection = LocalLayoutDirection.current
-                            Icon(
-                                modifier = Modifier.graphicsLayer {
-                                    if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
-                                },
-                                imageVector = MiuixIcons.Back,
-                                contentDescription = null,
-                                tint = colorScheme.onBackground
-                            )
-                        }
-                    },
-                    scrollBehavior = scrollBehavior,
-                )
+            WallpaperChromeZone(
+                edge = ChromeEdge.Top,
+                progress = { scrollBehavior.state.collapsedFraction },
+            ) {
+                BlurredBar(backdrop) {
+                    TopAppBar(
+                        color = barColor,
+                        title = stringResource(R.string.settings_theme),
+                        navigationIcon = {
+                            IconButton(
+                                onClick = actions.onBack
+                            ) {
+                                val layoutDirection = LocalLayoutDirection.current
+                                Icon(
+                                    modifier = Modifier.graphicsLayer {
+                                        if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
+                                    },
+                                    imageVector = MiuixIcons.Back,
+                                    contentDescription = null,
+                                    tint = colorScheme.onBackground
+                                )
+                            }
+                        },
+                        scrollBehavior = scrollBehavior,
+                    )
+                }
             }
         },
         popupHost = { },
@@ -183,6 +199,7 @@ fun ColorPaletteScreenMiuix(
                         modifier = Modifier
                             .padding(top = 12.dp)
                             .fillMaxWidth(),
+                        colors = cardColors,
                     ) {
                         SwitchPreference(
                             title = stringResource(id = R.string.settings_monet),
@@ -289,6 +306,56 @@ fun ColorPaletteScreenMiuix(
                         modifier = Modifier
                             .padding(top = 12.dp)
                             .fillMaxWidth(),
+                        colors = cardColors,
+                    ) {
+                        val wallpaperTitle = stringResource(id = R.string.wallpaper_title)
+                        ArrowPreference(
+                            title = wallpaperTitle,
+                            summary = stringResource(id = R.string.settings_wallpaper_summary),
+                            startAction = {
+                                Icon(
+                                    Icons.Rounded.Wallpaper,
+                                    modifier = Modifier.padding(end = 6.dp),
+                                    contentDescription = wallpaperTitle,
+                                    tint = colorScheme.onBackground
+                                )
+                            },
+                            onClick = { navigator.push(Route.Wallpaper) }
+                        )
+                        val themeStoreTitle = stringResource(id = R.string.theme_store_title)
+                        ArrowPreference(
+                            title = themeStoreTitle,
+                            summary = stringResource(id = R.string.theme_store_subtitle),
+                            startAction = {
+                                Icon(
+                                    Icons.Rounded.Storefront,
+                                    modifier = Modifier.padding(end = 6.dp),
+                                    contentDescription = themeStoreTitle,
+                                    tint = colorScheme.onBackground
+                                )
+                            },
+                            onClick = { navigator.push(Route.ThemeStore) }
+                        )
+                        val myThemesTitle = stringResource(id = R.string.my_themes_title)
+                        ArrowPreference(
+                            title = myThemesTitle,
+                            startAction = {
+                                Icon(
+                                    Icons.Rounded.Style,
+                                    modifier = Modifier.padding(end = 6.dp),
+                                    contentDescription = myThemesTitle,
+                                    tint = colorScheme.onBackground
+                                )
+                            },
+                            onClick = { navigator.push(Route.MyThemes) }
+                        )
+                    }
+
+                    Card(
+                        modifier = Modifier
+                            .padding(top = 12.dp)
+                            .fillMaxWidth(),
+                        colors = cardColors,
                     ) {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             SwitchPreference(
@@ -364,6 +431,7 @@ fun ColorPaletteScreenMiuix(
                         modifier = Modifier
                             .padding(top = 12.dp)
                             .fillMaxWidth(),
+                        colors = cardColors,
                     ) {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                             SwitchPreference(
@@ -467,6 +535,7 @@ fun ColorPaletteScreenMiuix(
                         modifier = Modifier
                             .padding(top = 12.dp)
                             .fillMaxWidth(),
+                        colors = cardColors,
                     ) {
                         var linesValue by remember(uiState.moduleDescriptionMaxLines) { mutableIntStateOf(uiState.moduleDescriptionMaxLines) }
                         BasicComponent(

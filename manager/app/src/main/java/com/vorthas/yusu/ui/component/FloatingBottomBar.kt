@@ -72,6 +72,7 @@ import com.vorthas.yusu.ui.component.liquid.vibrancy
 import com.vorthas.yusu.ui.component.miuix.animation.DampedDragAnimation
 import com.vorthas.yusu.ui.component.miuix.animation.InteractiveHighlight
 import com.vorthas.yusu.ui.theme.isInDarkTheme
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.blur
 import com.vorthas.yusu.ui.component.liquid.rememberCombinedBackdrop
@@ -241,8 +242,16 @@ fun FloatingBottomBar(
     val pillShape = remember { CircleShape }
     val accentColor = MiuixTheme.colorScheme.primary
     val tabContentColor = MiuixTheme.colorScheme.onSurface
+    val wallpaperTokens = LocalFolkWallpaperTokens.current
     val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
-    val containerColor = if (isBlurEnabled) surfaceContainer.copy(0.4f) else surfaceContainer
+    val containerColor = when {
+        wallpaperTokens != null && isBlurEnabled ->
+            surfaceContainer.copy(alpha = (0.20f + 0.25f * wallpaperTokens.group.alpha).coerceIn(0.20f, 0.45f))
+        wallpaperTokens != null ->
+            wallpaperTokens.chrome.tint.copy(alpha = wallpaperTokens.chrome.alpha.coerceAtLeast(0.55f))
+        isBlurEnabled -> surfaceContainer.copy(0.4f)
+        else -> surfaceContainer
+    }
 
     val density = LocalDensity.current
     // Recomputed on every capsule rebuild (tab count / density change). The shell

@@ -3,6 +3,7 @@ package com.vorthas.yusu.ui.navigation3
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +35,7 @@ private const val HOST_ACTION = "action"
 private const val HOST_WEBUI = "webui"
 private const val PARAM_ID = "id"
 private const val PARAM_TOKEN = "token"
+private const val EXTENSION_THEME_PACKAGE = ".fpt"
 
 /**
  * Resolved intent action to execute after validation.
@@ -79,6 +81,9 @@ private sealed interface PendingAction {
     /** Open a module's WebUI — triggered by shortcut. */
     data class OpenWebUI(val moduleId: String) : PendingAction
 
+    /** Import a theme package (.fpt) opened from another app or file manager. */
+    data class ImportTheme(val uri: Uri) : PendingAction
+
     /** Open any file from another app — reveal it in the file manager. */
     data class RevealFile(val uri: Uri, val displayName: String) : PendingAction
 
@@ -103,19 +108,35 @@ fun getDisplayName(uri: Uri): String {
     return uri.getFileName(ksuApp) ?: uri.lastPathSegment ?: "Unknown"
 }
 
-/** Prefer intent.data, then the first content/file Uri in ClipData (share intents). */
+/** Prefer intent.data, then EXTRA_STREAM (ACTION_SEND), then the first content/file Uri in ClipData. */
+@Suppress("DEPRECATION")
 private fun firstFileUri(intent: Intent): Uri? {
     intent.data?.let { uri ->
         if (uri.scheme == "content" || uri.scheme == "file") return uri
     }
+    if (intent.action == Intent.ACTION_SEND) {
+        val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        }
+        if (streamUri != null && (streamUri.scheme == "content" || streamUri.scheme == "file")) {
+            return streamUri
+        }
+    }
     intent.clipData?.let { clip ->
         for (index in 0 until clip.itemCount) {
-            val uri = clip.getItemAt(index).uri
+            val uri = clip.getItemAt(index).uri ?: continue
             if (uri.scheme == "content" || uri.scheme == "file") return uri
         }
     }
     return null
 }
+
+private fun isThemePackage(uri: Uri, displayName: String = getDisplayName(uri)): Boolean =
+    displayName.endsWith(EXTENSION_THEME_PACKAGE, ignoreCase = true) ||
+        (uri.lastPathSegment?.endsWith(EXTENSION_THEME_PACKAGE, ignoreCase = true) == true) ||
+        (uri.path?.endsWith(EXTENSION_THEME_PACKAGE, ignoreCase = true) == true)
 
 /**
  * Resolve an intent snapshot into a [PendingAction].
@@ -144,15 +165,18 @@ private fun resolveIntent(intent: Intent): PendingAction? {
         )
     }
 
-    // Any file opened from another app ("Open with"): reveal it in the file
-    // manager. APK, ZIP and generic files all land there; no more ZIP→module
-    // install detour. The notification install-module path is handled above.
+    // External files ("Open with" / share): route .fpt theme packages directly to the
+    // theme import flow before falling through to the generic file-manager reveal path.
     if (intent.action == Intent.ACTION_VIEW ||
         intent.action == Intent.ACTION_INSTALL_PACKAGE ||
         intent.action == Intent.ACTION_SEND
     ) {
         firstFileUri(intent)?.let { uri ->
-            return PendingAction.RevealFile(uri = uri, displayName = getDisplayName(uri))
+            val displayName = getDisplayName(uri)
+            if (isThemePackage(uri, displayName)) {
+                return PendingAction.ImportTheme(uri)
+            }
+            return PendingAction.RevealFile(uri = uri, displayName = displayName)
         }
     }
 
@@ -180,7 +204,10 @@ private fun parseValidatedDeepLink(uri: Uri?): KsuDeepLink? {
 
 @SuppressLint("StringFormatInvalid")
 @Composable
-fun IntentDispatcher(intentChannel: ReceiveChannel<Intent>) {
+fun IntentDispatcher(
+    intentChannel: ReceiveChannel<Intent>,
+    onThemeFile: ((Uri) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val navigator = LocalNavigator.current
@@ -263,6 +290,10 @@ fun IntentDispatcher(intentChannel: ReceiveChannel<Intent>) {
                 val webIntent = Intent(context, WebUIActivity::class.java)
                     .setData(buildInternalWebUiUri(action.moduleId))
                 context.startActivity(webIntent)
+            }
+
+            is PendingAction.ImportTheme -> {
+                onThemeFile?.invoke(action.uri)
             }
         }
     }

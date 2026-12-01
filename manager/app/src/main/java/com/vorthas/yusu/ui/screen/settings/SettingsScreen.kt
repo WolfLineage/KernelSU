@@ -64,6 +64,7 @@ fun SettingPager(
         onSetUseSoftReboot = viewModel::setUseSoftReboot,
         onSetEnableFileManager = viewModel::setEnableFileManager,
         onSetEnableTerminal = viewModel::setEnableTerminal,
+        onOpenAbout = { navigator.push(Route.About) },
     )
 
     when (LocalUiMode.current) {

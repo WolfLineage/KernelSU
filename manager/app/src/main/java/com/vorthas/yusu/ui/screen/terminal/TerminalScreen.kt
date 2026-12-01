@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -46,7 +48,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
+import com.vorthas.yusu.ui.component.material.ChromeEdge
+import com.vorthas.yusu.ui.component.material.WallpaperChromeZone
 import com.vorthas.yusu.ui.component.material.expressiveTopAppBarColors
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -113,21 +119,25 @@ internal fun TerminalScreenMaterial(
     bottomPadding: Dp = Dp.Unspecified,
     isVisible: Boolean = true,
 ) {
+    val wpTokens = LocalFolkWallpaperTokens.current
     Scaffold(
+        containerColor = if (wpTokens != null) Color.Transparent else MaterialTheme.colorScheme.surface,
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.terminal)) },
-                navigationIcon = {
-                    IconButton(onClick = actions.onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null)
-                    }
-                },
-                actions = {
-                    IconButton(onClick = actions.onClear) { Icon(Icons.Filled.Delete, null) }
-                },
-                colors = expressiveTopAppBarColors(),
-                windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-            )
+            WallpaperChromeZone(edge = ChromeEdge.Top) {
+                LargeFlexibleTopAppBar(
+                    title = { Text(stringResource(R.string.terminal)) },
+                    navigationIcon = {
+                        IconButton(onClick = actions.onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, null)
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = actions.onClear) { Icon(Icons.Filled.Delete, null) }
+                    },
+                    colors = expressiveTopAppBarColors(),
+                    windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                )
+            }
         }
     ) { padding ->
         TerminalContent(
@@ -150,18 +160,22 @@ internal fun TerminalScreenMiuix(
     bottomPadding: Dp = Dp.Unspecified,
     isVisible: Boolean = true,
 ) {
+    val wpTokens = LocalFolkWallpaperTokens.current
     MiuixScaffold(
+        containerColor = if (wpTokens != null) Color.Transparent else MiuixTheme.colorScheme.surface,
         topBar = {
             // Same Miuix TopAppBar component other pages use, so title size/position match.
-            MiuixTopAppBar(
-                color = MiuixTheme.colorScheme.surface,
-                title = stringResource(R.string.terminal),
-                actions = {
-                    IconButton(onClick = actions.onClear) {
-                        Icon(Icons.Filled.Delete, contentDescription = "清空", tint = MiuixTheme.colorScheme.onBackground)
-                    }
-                },
-            )
+            WallpaperChromeZone(edge = ChromeEdge.Top) {
+                MiuixTopAppBar(
+                    color = if (wpTokens != null) Color.Transparent else MiuixTheme.colorScheme.surface,
+                    title = stringResource(R.string.terminal),
+                    actions = {
+                        IconButton(onClick = actions.onClear) {
+                            Icon(Icons.Filled.Delete, contentDescription = "清空", tint = MiuixTheme.colorScheme.onBackground)
+                        }
+                    },
+                )
+            }
         },
         popupHost = {},
     ) { padding ->
@@ -263,6 +277,7 @@ private fun TerminalContent(
             if (state.frame.rows.isNotEmpty()) listState.scrollToItem(state.frame.rows.lastIndex)
         }
 
+        val wpTokens = LocalFolkWallpaperTokens.current
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
@@ -276,6 +291,16 @@ private fun TerminalContent(
                         selected = id == state.activeSessionId,
                         onClick = { actions.onSwitchSession(id) },
                         label = { Text("会话 $id", fontSize = 11.sp) },
+                        colors = if (wpTokens != null) {
+                            FilterChipDefaults.filterChipColors(
+                                containerColor = wpTokens.chromeControlFill(MaterialTheme.colorScheme.surfaceContainer),
+                                selectedContainerColor = wpTokens.selection.fill,
+                                labelColor = toolTextColor(),
+                                selectedLabelColor = wpTokens.selection.contentColor,
+                            )
+                        } else {
+                            FilterChipDefaults.filterChipColors()
+                        },
                         modifier = Modifier.padding(end = 4.dp),
                     )
                 }
@@ -353,17 +378,33 @@ private fun TerminalContent(
                     onSearch = { enterDirect() },
                 ),
             )
+            val terminalBg = if (wpTokens != null) {
+                Color(0xFF0E1B2B).copy(
+                    alpha = (0.58f + 0.34f * wpTokens.group.alpha).coerceIn(0.58f, 0.92f),
+                )
+            } else {
+                Color(0xFF102238)
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .then(
+                        if (wpTokens != null) {
+                            Modifier
+                                .padding(horizontal = 8.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        } else {
+                            Modifier
+                        },
+                    )
                     .onSizeChanged { outputHeightPx = it.height }
-                    .background(Color(0xFF102238))
+                    .background(terminalBg)
                     .pointerInput(Unit) {
                         detectTapGestures { showIme() }
                     }
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
             ) {
                 itemsIndexed(state.frame.rows) { rowIndex, cells ->
                     Text(

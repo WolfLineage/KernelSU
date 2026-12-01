@@ -100,7 +100,7 @@
     <string name="reboot_to_apply">Mulai ulang untuk menerapkan</string>
     <string name="module_magisk_conflict">Modul tidak tersedia karena konflik dengan Magisk!</string>
     <string name="home_learn_yusu">Pelajari YuSU</string>
-    <string name="home_learn_yusu_url">https://kernelsu.org/id_ID/guide/what-is-kernelsu.html</string>
+    <string name="home_learn_yusu_url">https://github.com/WolfLineage/KernelSU</string>
     <string name="home_click_to_learn_yusu">Pelajari cara memasang YuSU dan menggunakan modul</string>
     <string name="home_support_title">Dukung Kami</string>
     <string name="home_support_content">YuSU gratis dan sumber terbuka, sekarang dan selamanya. Namun, Anda dapat menunjukkan kepedulian Anda kepada kami dengan memberikan donasi.</string>

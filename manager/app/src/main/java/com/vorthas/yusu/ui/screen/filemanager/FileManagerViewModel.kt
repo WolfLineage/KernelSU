@@ -2,12 +2,14 @@ package com.vorthas.yusu.ui.screen.filemanager
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vorthas.yusu.data.filemanager.ArchiveOperations
 import com.vorthas.yusu.data.filemanager.BookmarkRepository
 import com.vorthas.yusu.data.filemanager.CompressFormat
 import com.vorthas.yusu.data.filemanager.FileEntry
 import com.vorthas.yusu.data.filemanager.FileManagerRepository
 import com.vorthas.yusu.data.filemanager.FileViewerRepository
 import com.vorthas.yusu.data.filemanager.HomePathRepository
+import com.vorthas.yusu.data.filemanager.NativeCancelToken
 import com.vorthas.yusu.ksuApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 /** Minimum time the operation overlay stays visible so the operation is unmistakable. */
 private const val OPERATION_MIN_VISIBLE_MS = 700L
@@ -97,6 +100,7 @@ class FileManagerViewModel : ViewModel() {
         val entries = runCatching {
             val archive = FileViewerRepository.parseArchiveVirtual(path)
             if (archive != null) {
+                if (rebound) archiveListingCache.remove(archive.first)
                 listArchivePane(archive.first, archive.second)
             } else {
                 FileManagerRepository.list(path)
@@ -330,28 +334,24 @@ class FileManagerViewModel : ViewModel() {
     fun paste() = viewModelScope.launch(Dispatchers.IO) {
         val state = _state.value
         val clipboard = state.clipboard ?: return@launch
-        val targetDir = state.panes.getOrNull(state.activePane)?.path ?: return@launch
+        val destPane = state.activePane
+        val targetDir = state.panes.getOrNull(destPane)?.path ?: return@launch
         val firstSource = clipboard.paths.firstOrNull() ?: return@launch
-        if (FileManagerRepository.parent(firstSource).trimEnd('/') == targetDir.trimEnd('/')) {
+        if (FileViewerRepository.parseArchiveVirtual(firstSource) == null &&
+            FileViewerRepository.parseArchiveVirtual(targetDir) == null &&
+            FileManagerRepository.parent(firstSource).trimEnd('/') == targetDir.trimEnd('/')
+        ) {
             message("Already in source directory")
             return@launch
         }
-        var failed = 0
-        for (source in clipboard.paths) {
-            val target = targetDir.trimEnd('/') + "/" + File(source).name
-            val error = if (clipboard.move) {
-                FileManagerRepository.move(source, target)
-            } else {
-                FileManagerRepository.copy(source, target)
-            }
-            if (error != null) failed++
-        }
-        message(if (failed == 0) "Done" else "$failed operation(s) failed")
-        val fromPane = clipboard.sourcePane
-        clearSelection(fromPane)
-        _state.update { it.copy(clipboard = null) }
-        refresh(fromPane)
-        refresh(state.activePane)
+        executeTransfer(
+            paths = clipboard.paths,
+            sourcePane = clipboard.sourcePane,
+            destPath = targetDir,
+            destPane = destPane,
+            move = clipboard.move,
+            clearClipboard = true,
+        )
     }
 
     fun delete() = viewModelScope.launch(Dispatchers.IO) {
@@ -362,35 +362,297 @@ class FileManagerViewModel : ViewModel() {
             message("No file selected")
             return@launch
         }
+        val virtualPairs = paths.mapNotNull { FileViewerRepository.parseArchiveVirtual(it) }
+        if (virtualPairs.isNotEmpty()) {
+            val archive = virtualPairs.first().first
+            val innerPaths = virtualPairs.map { it.second }.filter { it.isNotEmpty() }
+            val result = runCatching {
+                ArchiveOperations.deleteArchiveEntries(archive, innerPaths, ksuApp.cacheDir)
+            }
+            archiveListingCache.remove(archive)
+            result.onSuccess { removed ->
+                message(if (removed > 0) "已从归档删除 $removed 个条目" else "未删除任何条目")
+            }.onFailure { err ->
+                FileManagerRepository.logFailure("deleteArchiveEntries $archive", err)
+                message(err.message ?: "删除失败")
+            }
+            clearSelection(pane)
+            refresh(pane)
+            refresh(1 - pane)
+            return@launch
+        }
         val failed = paths.count { !FileManagerRepository.delete(it) }
         message(if (failed == 0) "Deleted" else "$failed deletion(s) failed")
         clearSelection(pane)
         refresh(pane)
     }
 
-    /** MT-style direct transfer from the focused pane to the other pane. */
+    /** MT-style direct transfer from the focused pane to the other pane (normal & archive). */
     fun transfer(move: Boolean) = viewModelScope.launch(Dispatchers.IO) {
         val state = _state.value
         val pane = state.activePane
-        val dest = state.panes.getOrNull(1 - pane)?.path ?: return@launch
+        val destPane = 1 - pane
+        val dest = state.panes.getOrNull(destPane)?.path ?: return@launch
         val paths = state.panes.getOrNull(pane)?.selected.orEmpty().toList()
         if (paths.isEmpty()) {
             message("No file selected")
             return@launch
         }
+        executeTransfer(
+            paths = paths,
+            sourcePane = pane,
+            destPath = dest,
+            destPane = destPane,
+            move = move,
+            clearClipboard = false,
+        )
+    }
+
+    private suspend fun executeTransfer(
+        paths: List<String>,
+        sourcePane: Int,
+        destPath: String,
+        destPane: Int,
+        move: Boolean,
+        clearClipboard: Boolean,
+    ) {
+        val virtualSources = paths.mapNotNull { FileViewerRepository.parseArchiveVirtual(it) }
+        val destVirtual = FileViewerRepository.parseArchiveVirtual(destPath)
+
+        // Case 1: Archive -> Normal directory (MT2 direct extract/copy or move out of archive)
+        if (virtualSources.isNotEmpty() && destVirtual == null) {
+            val archive = virtualSources.first().first
+            val innerPaths = virtualSources.map { it.second }.filter { it.isNotEmpty() }
+            if (innerPaths.isEmpty()) {
+                message("No file selected")
+                return
+            }
+            if (move && !ArchiveOperations.isWritableArchive(archive)) {
+                message("暂不支持从只读归档格式移动（请使用复制/解压）")
+                return
+            }
+            operationCancelled.set(false)
+            val startedAt = System.currentTimeMillis()
+            val verb = if (move) "移动" else "复制/解压"
+            _state.update {
+                it.copy(
+                    operation = FileOperation(
+                        label = "正在${verb} ${innerPaths.size} 项…",
+                        current = 0,
+                        total = 0,
+                        kind = FileOperationKind.EXTRACT,
+                    )
+                )
+            }
+            var errorText: String? = null
+            val outcome = runCatching {
+                ArchiveOperations.transferFromArchive(
+                    archivePath = archive,
+                    selectedInnerPaths = innerPaths,
+                    targetDir = destPath,
+                    move = move,
+                    cacheDir = ksuApp.cacheDir,
+                    cancelled = { operationCancelled.get() },
+                    onProgress = { done ->
+                        _state.update { s ->
+                            s.operation?.copy(label = "正在${verb}（已完成 $done 个文件）…")
+                                ?.let { op -> s.copy(operation = op) } ?: s
+                        }
+                    },
+                )
+            }.onFailure { err ->
+                FileManagerRepository.logFailure("transferFromArchive $archive", err)
+                errorText = err.message
+            }.getOrNull()
+
+            if (move) archiveListingCache.remove(archive)
+            if (!operationCancelled.get()) {
+                val elapsed = System.currentTimeMillis() - startedAt
+                if (elapsed < OPERATION_MIN_VISIBLE_MS) delay(OPERATION_MIN_VISIBLE_MS - elapsed)
+                _state.update { it.copy(operation = null) }
+                val msg = when {
+                    outcome == null -> errorText?.takeIf { it.isNotBlank() } ?: "${verb}失败"
+                    outcome.cancelled -> "操作已取消"
+                    outcome.files == 0 && outcome.directories == 0 -> "未找到可${verb}的条目"
+                    else -> "已${verb} ${outcome.files} 个文件 → $destPath"
+                }
+                message(msg)
+            }
+            clearSelection(sourcePane)
+            if (clearClipboard) _state.update { it.copy(clipboard = null) }
+            refresh(sourcePane)
+            if (destPane != sourcePane) refresh(destPane)
+            return
+        }
+
+        // Case 2: Normal directory -> Writable archive (MT2 reverse copy/move into ZIP subpath)
+        if (virtualSources.isEmpty() && destVirtual != null) {
+            val (destArchive, destSubdir) = destVirtual
+            if (!ArchiveOperations.isWritableArchive(destArchive)) {
+                message("仅支持向 ZIP 类归档写入文件")
+                return
+            }
+            operationCancelled.set(false)
+            val startedAt = System.currentTimeMillis()
+            val verb = if (move) "移动" else "复制"
+            _state.update {
+                it.copy(
+                    operation = FileOperation(
+                        label = "正在${verb} ${paths.size} 项到归档…",
+                        current = 0,
+                        total = 0,
+                        kind = FileOperationKind.COMPRESS,
+                    )
+                )
+            }
+            var errorText: String? = null
+            val outcome = runCatching {
+                ArchiveOperations.transferIntoArchive(
+                    sourcePaths = paths,
+                    destArchivePath = destArchive,
+                    destSubdir = destSubdir,
+                    move = move,
+                    cacheDir = ksuApp.cacheDir,
+                    cancelled = { operationCancelled.get() },
+                    onProgress = { done ->
+                        _state.update { s ->
+                            s.operation?.copy(label = "正在写入归档（已完成 $done 个文件）…")
+                                ?.let { op -> s.copy(operation = op) } ?: s
+                        }
+                    },
+                )
+            }.onFailure { err ->
+                FileManagerRepository.logFailure("transferIntoArchive $destArchive", err)
+                errorText = err.message
+            }.getOrNull()
+
+            archiveListingCache.remove(destArchive)
+            if (!operationCancelled.get()) {
+                val elapsed = System.currentTimeMillis() - startedAt
+                if (elapsed < OPERATION_MIN_VISIBLE_MS) delay(OPERATION_MIN_VISIBLE_MS - elapsed)
+                _state.update { it.copy(operation = null) }
+                val destDisplay = ArchiveOperations.formatDisplayPath(destPath)
+                val msg = when {
+                    outcome == null -> errorText?.takeIf { it.isNotBlank() } ?: "${verb}到归档失败"
+                    outcome.cancelled -> "操作已取消"
+                    outcome.files == 0 && outcome.directories == 0 -> "没有可写入的常规文件或目录"
+                    else -> "已${verb} ${outcome.files} 个文件 → $destDisplay"
+                }
+                message(msg)
+            }
+            clearSelection(sourcePane)
+            if (clearClipboard) _state.update { it.copy(clipboard = null) }
+            refresh(sourcePane)
+            if (destPane != sourcePane) refresh(destPane)
+            return
+        }
+
+        // Case 3: Archive -> Archive (stage through temp dir into writable destination ZIP)
+        if (virtualSources.isNotEmpty() && destVirtual != null) {
+            val srcArchive = virtualSources.first().first
+            val innerPaths = virtualSources.map { it.second }.filter { it.isNotEmpty() }
+            val (destArchive, destSubdir) = destVirtual
+            if (srcArchive == destArchive) {
+                message("不能在同一归档内直接传输")
+                return
+            }
+            if (!ArchiveOperations.isWritableArchive(destArchive)) {
+                message("仅支持向 ZIP 类归档写入文件")
+                return
+            }
+            if (move && !ArchiveOperations.isWritableArchive(srcArchive)) {
+                message("暂不支持从只读归档格式移动（请使用复制/解压）")
+                return
+            }
+            operationCancelled.set(false)
+            val startedAt = System.currentTimeMillis()
+            val verb = if (move) "移动" else "复制"
+            _state.update {
+                it.copy(
+                    operation = FileOperation(
+                        label = "正在跨归档${verb} ${innerPaths.size} 项…",
+                        current = 0,
+                        total = 0,
+                        kind = FileOperationKind.COMPRESS,
+                    )
+                )
+            }
+            val stageDir = File(ksuApp.cacheDir, "fm-arc-xarc/${UUID.randomUUID()}").apply { mkdirs() }
+            var errorText: String? = null
+            val outcome = try {
+                runCatching {
+                    val extracted = ArchiveOperations.transferFromArchive(
+                        archivePath = srcArchive,
+                        selectedInnerPaths = innerPaths,
+                        targetDir = stageDir.absolutePath,
+                        move = false,
+                        cacheDir = ksuApp.cacheDir,
+                        cancelled = { operationCancelled.get() },
+                    )
+                    if (extracted.cancelled || operationCancelled.get()) {
+                        extracted
+                    } else {
+                        val stagedChildren = stageDir.listFiles()?.map { it.absolutePath }.orEmpty()
+                        val added = ArchiveOperations.transferIntoArchive(
+                            sourcePaths = stagedChildren,
+                            destArchivePath = destArchive,
+                            destSubdir = destSubdir,
+                            move = false,
+                            cacheDir = ksuApp.cacheDir,
+                            cancelled = { operationCancelled.get() },
+                        )
+                        if (move && !added.cancelled && !operationCancelled.get() &&
+                            (added.files > 0 || added.directories > 0)
+                        ) {
+                            ArchiveOperations.deleteArchiveEntries(
+                                srcArchive, innerPaths, ksuApp.cacheDir, cancelled = { operationCancelled.get() }
+                            )
+                        }
+                        added
+                    }
+                }.onFailure { err ->
+                    FileManagerRepository.logFailure("transferArchiveToArchive $srcArchive -> $destArchive", err)
+                    errorText = err.message
+                }.getOrNull()
+            } finally {
+                runCatching { stageDir.deleteRecursively() }
+            }
+            archiveListingCache.remove(destArchive)
+            if (move) archiveListingCache.remove(srcArchive)
+            if (!operationCancelled.get()) {
+                val elapsed = System.currentTimeMillis() - startedAt
+                if (elapsed < OPERATION_MIN_VISIBLE_MS) delay(OPERATION_MIN_VISIBLE_MS - elapsed)
+                _state.update { it.copy(operation = null) }
+                val destDisplay = ArchiveOperations.formatDisplayPath(destPath)
+                val msg = when {
+                    outcome == null -> errorText?.takeIf { it.isNotBlank() } ?: "${verb}失败"
+                    outcome.cancelled -> "操作已取消"
+                    else -> "已${verb} ${outcome.files} 个文件 → $destDisplay"
+                }
+                message(msg)
+            }
+            clearSelection(sourcePane)
+            if (clearClipboard) _state.update { it.copy(clipboard = null) }
+            refresh(sourcePane)
+            if (destPane != sourcePane) refresh(destPane)
+            return
+        }
+
+        // Case 4: Normal directory -> Normal directory
         val errors = paths.mapNotNull { path ->
-            val target = FileManagerRepository.joinPath(dest, path.substringAfterLast('/'))
+            val target = FileManagerRepository.joinPath(destPath, path.substringAfterLast('/'))
             runCatching {
                 if (move) FileManagerRepository.move(path, target) else FileManagerRepository.copy(path, target)
             }.getOrElse { it.message }
         }
         message(
-            if (errors.isEmpty()) "${if (move) "Moved" else "Copied"} ${paths.size} item(s) → $dest"
+            if (errors.isEmpty()) "${if (move) "Moved" else "Copied"} ${paths.size} item(s) → $destPath"
             else errors.first()
         )
-        clearSelection(pane)
-        refresh(pane)
-        refresh(1 - pane)
+        clearSelection(sourcePane)
+        if (clearClipboard) _state.update { it.copy(clipboard = null) }
+        refresh(sourcePane)
+        if (destPane != sourcePane) refresh(destPane)
     }
 
     fun chmod(mode: String, recursive: Boolean) = viewModelScope.launch(Dispatchers.IO) {
@@ -417,10 +679,12 @@ class FileManagerViewModel : ViewModel() {
 
     /** Set by the dialog's Cancel button; checked between archive entries. */
     private val operationCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val activeCancelToken = java.util.concurrent.atomic.AtomicReference<NativeCancelToken?>(null)
 
     /** Request cooperative cancellation; the current entry is rolled back by the repository. */
     fun cancelOperation() {
         operationCancelled.set(true)
+        activeCancelToken.get()?.cancel()
         val compressing = _state.value.operation?.kind == FileOperationKind.COMPRESS
         _state.update { it.copy(operation = null) }
         message(
@@ -469,23 +733,32 @@ class FileManagerViewModel : ViewModel() {
             }
             var failure: String? = null
             val result = runCatching {
-                FileManagerRepository.compress(
-                    sources = sources,
-                    archivePath = archivePath,
-                    format = format,
-                    cancelled = { operationCancelled.get() },
-                    onTotal = { totalFiles ->
-                        _state.update { state ->
-                            state.operation?.copy(total = totalFiles.coerceAtLeast(1))
-                                ?.let { state.copy(operation = it) } ?: state
-                        }
-                    },
-                    onProgress = { done ->
-                        _state.update { state ->
-                            state.operation?.copy(current = done)?.let { state.copy(operation = it) } ?: state
-                        }
-                    },
-                )
+                NativeCancelToken().use { token ->
+                    activeCancelToken.set(token)
+                    if (operationCancelled.get()) token.cancel()
+                    try {
+                        FileManagerRepository.compress(
+                            sources = sources,
+                            archivePath = archivePath,
+                            format = format,
+                            cancelled = { operationCancelled.get() },
+                            cancelToken = token,
+                            onTotal = { totalFiles ->
+                                _state.update { state ->
+                                    state.operation?.copy(total = totalFiles.coerceAtLeast(1))
+                                        ?.let { state.copy(operation = it) } ?: state
+                                }
+                            },
+                            onProgress = { done ->
+                                _state.update { state ->
+                                    state.operation?.copy(current = done)?.let { state.copy(operation = it) } ?: state
+                                }
+                            },
+                        )
+                    } finally {
+                        activeCancelToken.compareAndSet(token, null)
+                    }
+                }
             }.onFailure {
                 FileManagerRepository.logFailure("compress $archivePath", it)
                 failure = it.message
@@ -513,21 +786,35 @@ class FileManagerViewModel : ViewModel() {
             }
         }
 
-    /** Extract selected archives into the opposite pane (the existing MT-style behaviour). */
+    /** Extract selected archives (or selected entries inside an archive) into the opposite pane. */
     fun extract() {
         val state = _state.value
         val pane = state.activePane
         val target = 1 - pane
-        val rawDir = state.panes.getOrNull(target)?.path ?: state.panes.getOrNull(pane)?.path ?: return
-        val virtual = FileViewerRepository.parseArchiveVirtual(rawDir)
-        val dir = virtual?.let { FileManagerRepository.parent(it.first) } ?: rawDir
+        val selected = state.panes.getOrNull(pane)?.selected.orEmpty().toList()
+        if (selected.any { FileViewerRepository.parseArchiveVirtual(it) != null }) {
+            val dest = state.panes.getOrNull(target)?.path ?: return
+            viewModelScope.launch(Dispatchers.IO) {
+                executeTransfer(
+                    paths = selected,
+                    sourcePane = pane,
+                    destPath = dest,
+                    destPane = target,
+                    move = false,
+                    clearClipboard = false,
+                )
+            }
+            return
+        }
+        val rawDest = state.panes.getOrNull(target)?.path ?: state.panes.getOrNull(pane)?.path ?: return
+        val dir = FileViewerRepository.parseArchiveVirtual(rawDest)?.let { FileManagerRepository.parent(it.first) } ?: rawDest
         extractInto(dir, refreshPanes = listOf(pane, target))
     }
 
     /**
-     * Extract selected archives into the pane where they were selected. When browsing
-     * inside an archive, land in that archive file's parent directory instead of trying
-     * to write into the virtual path.
+     * Extract selected archives (or selected entries inside an archive) into the pane where
+     * they were selected. When browsing inside an archive, land in that archive file's parent
+     * directory instead of trying to write into the virtual path.
      */
     fun extractHere() {
         val state = _state.value
@@ -535,6 +822,20 @@ class FileManagerViewModel : ViewModel() {
         val rawDir = state.panes.getOrNull(pane)?.path ?: return
         val virtual = FileViewerRepository.parseArchiveVirtual(rawDir)
         val dir = virtual?.let { FileManagerRepository.parent(it.first) } ?: rawDir
+        val selected = state.panes.getOrNull(pane)?.selected.orEmpty().toList()
+        if (selected.any { FileViewerRepository.parseArchiveVirtual(it) != null }) {
+            viewModelScope.launch(Dispatchers.IO) {
+                executeTransfer(
+                    paths = selected,
+                    sourcePane = pane,
+                    destPath = dir,
+                    destPane = pane,
+                    move = false,
+                    clearClipboard = false,
+                )
+            }
+            return
+        }
         extractInto(dir, refreshPanes = listOf(pane))
     }
 
@@ -563,28 +864,41 @@ class FileManagerViewModel : ViewModel() {
         var files = 0
         var failed = 0
         var firstError: String? = null
-        for (index in archives.indices) {
-            val archive = archives[index]
-            _state.update {
-                it.copy(operation = FileOperation(
-                    label = ksuApp.getString(
-                        com.vorthas.yusu.R.string.fm_extracting_item,
-                        index + 1, archives.size, archive.substringAfterLast('/'),
-                    ),
-                    current = index + 1, total = archives.size,
-                    kind = FileOperationKind.EXTRACT,
-                ))
-            }
-            val result = runCatching {
-                FileManagerRepository.extract(archive, dir) { operationCancelled.get() }
-            }
-                .onFailure {
-                    FileManagerRepository.logFailure("extract $archive", it)
-                    if (firstError == null) firstError = it.message
+        NativeCancelToken().use { token ->
+            activeCancelToken.set(token)
+            if (operationCancelled.get()) token.cancel()
+            try {
+                for (index in archives.indices) {
+                    val archive = archives[index]
+                    _state.update {
+                        it.copy(operation = FileOperation(
+                            label = ksuApp.getString(
+                                com.vorthas.yusu.R.string.fm_extracting_item,
+                                index + 1, archives.size, archive.substringAfterLast('/'),
+                            ),
+                            current = index + 1, total = archives.size,
+                            kind = FileOperationKind.EXTRACT,
+                        ))
+                    }
+                    val result = runCatching {
+                        FileManagerRepository.extract(
+                            archivePath = archive,
+                            target = dir,
+                            cancelled = { operationCancelled.get() },
+                            cancelToken = token,
+                        )
+                    }
+                        .onFailure {
+                            FileManagerRepository.logFailure("extract $archive", it)
+                            if (firstError == null) firstError = it.message
+                        }
+                        .getOrNull()
+                    if (result == null) failed++ else files += result.files
+                    if (operationCancelled.get()) break
                 }
-                .getOrNull()
-            if (result == null) failed++ else files += result.files
-            if (operationCancelled.get()) break
+            } finally {
+                activeCancelToken.compareAndSet(token, null)
+            }
         }
         if (operationCancelled.get()) {
             if (files > 0) refreshPanes.distinct().forEach(::refresh)

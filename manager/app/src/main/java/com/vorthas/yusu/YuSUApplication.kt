@@ -10,7 +10,15 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import com.vorthas.yusu.data.repository.SettingsRepositoryImpl
 import com.vorthas.yusu.data.susfs.SusfsRepository
+import com.vorthas.yusu.media.MusicConfig
+import com.vorthas.yusu.media.MusicManager
+import com.vorthas.yusu.media.SoundEffectConfig
+import com.vorthas.yusu.media.VibrationConfig
+import com.vorthas.yusu.media.VisualMediaConfig
+import com.vorthas.yusu.ui.component.material.SliderTrackConfig
+import com.vorthas.yusu.ui.theme.FontConfig
 import com.vorthas.yusu.ui.viewmodel.SuperUserViewModel
+import com.vorthas.yusu.wallpaper.WallpaperConfig
 import okhttp3.Cache
 import okhttp3.OkHttpClient
 import org.lsposed.hiddenapibypass.HiddenApiBypass
@@ -46,6 +54,16 @@ class YuSUApplication : Application(), ViewModelStoreOwner {
         if (!isUserUnlocked()) {
             return
         }
+
+        // Load persisted wallpaper, surface, font, slider, and media configurations before UI composition.
+        WallpaperConfig.load(this)
+        FontConfig.load(this)
+        VisualMediaConfig.load(this)
+        MusicConfig.load(this)
+        SoundEffectConfig.load(this)
+        VibrationConfig.load(this)
+        SliderTrackConfig.load(this)
+        MusicManager.init(this)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val enable = SettingsRepositoryImpl().enablePredictiveBack

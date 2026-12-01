@@ -1,19 +1,10 @@
 package com.vorthas.yusu.data.filemanager
 
 import android.database.sqlite.SQLiteDatabase
-import org.apache.commons.compress.archivers.ArchiveEntry
-import org.apache.commons.compress.archivers.ArchiveInputStream
-import org.apache.commons.compress.archivers.ArchiveStreamFactory
-import org.apache.commons.compress.archivers.sevenz.SevenZFile
-import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
-import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
-import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
-import java.io.BufferedInputStream
 import java.io.File
 import java.io.InputStream
 import java.util.Locale
 import java.util.UUID
-import java.util.zip.ZipFile
 
 /**
  * Native, bounded readers for the file viewer. Nothing here holds a whole large file in
@@ -60,37 +51,6 @@ object FileViewerRepository {
         return listOf(".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz").any { name.endsWith(it) }
     }
 
-    internal fun compressorInputStream(kind: ArchiveKind?, raw: InputStream): InputStream {
-        val input = if (raw is BufferedInputStream) raw else BufferedInputStream(raw)
-        return when (kind) {
-            ArchiveKind.GZIP -> GzipCompressorInputStream(input)
-            ArchiveKind.BZIP2 -> BZip2CompressorInputStream(input)
-            ArchiveKind.XZ -> XZCompressorInputStream(input)
-            else -> input
-        }
-    }
-
-    private fun compressorStream(path: String, local: File?): InputStream {
-        val raw = local?.inputStream() ?: FileManagerRepository.openStream(path)
-        return compressorInputStream(archiveKind(path), raw)
-    }
-
-    private fun archiveStream(path: String, local: File? = null): ArchiveInputStream<out ArchiveEntry> {
-        val kind = archiveKind(path)
-        if (kind == ArchiveKind.RAR) error("当前构建不支持 RAR 格式")
-        if (kind == ArchiveKind.SEVENZ) error("7z 格式需使用本地文件读取")
-        fun openRaw(): InputStream = BufferedInputStream(local?.inputStream() ?: FileManagerRepository.openStream(path))
-        return when (kind) {
-            ArchiveKind.GZIP, ArchiveKind.BZIP2, ArchiveKind.XZ ->
-                ArchiveStreamFactory().createArchiveInputStream(
-                    ArchiveStreamFactory.TAR, compressorStream(path, local),
-                )
-            ArchiveKind.ZIP -> ArchiveStreamFactory().createArchiveInputStream(ArchiveStreamFactory.ZIP, openRaw())
-            ArchiveKind.TAR -> ArchiveStreamFactory().createArchiveInputStream(ArchiveStreamFactory.TAR, openRaw())
-            null -> ArchiveStreamFactory().createArchiveInputStream(openRaw())
-        }
-    }
-
     /** Archive file name without its (possibly compound) extension, e.g. `a.tar.gz` -> `a`. */
     internal fun archiveBaseName(path: String): String {
         val base = path.substringAfterLast('/').substringAfterLast('\\')
@@ -106,13 +66,16 @@ object FileViewerRepository {
         archiveKind(path) in setOf(ArchiveKind.GZIP, ArchiveKind.BZIP2, ArchiveKind.XZ) && !isTarVariant(path)
 
     /**
-     * Copy the archive to cache first. ZIP/APK and 7z then use random-access files
-     * instead of a fragile root FIFO stream; other formats use the same local copy
-     * through Commons Compress.
+     * List entries of an archive via the Rust `yscore` archive engine. Directly readable
+     * files are opened in-place; privileged paths are staged to cache first.
      */
     fun listArchive(path: String, cacheDir: File, limit: Int = 2000): List<ArchiveItem> {
         if (archiveKind(path) == ArchiveKind.RAR) error("当前构建不支持 RAR 格式")
         if (isSingleCompressed(path)) return listOf(ArchiveItem(singleEntryName(path), -1L, false))
+        val direct = File(path)
+        if (direct.isFile && direct.canRead()) {
+            return listArchiveLocal(direct, path, limit)
+        }
         val local = copyToCache(path, cacheDir, "arc", 512L * 1024 * 1024)
         return try {
             listArchiveLocal(local, path, limit)
@@ -122,31 +85,8 @@ object FileViewerRepository {
     }
 
     internal fun listArchiveLocal(local: File, pathHint: String, limit: Int = 2000): List<ArchiveItem> =
-        when (archiveKind(pathHint)) {
-            ArchiveKind.ZIP -> ZipFile(local).use { zip ->
-                zip.entries().asSequence().take(limit)
-                    .map { ArchiveItem(it.name, it.size, it.isDirectory) }
-                    .toList()
-            }
-            ArchiveKind.SEVENZ -> SevenZFile.builder().setFile(local).get().use { sevenZ ->
-                val result = mutableListOf<ArchiveItem>()
-                var entry = sevenZ.nextEntry
-                while (entry != null && result.size < limit) {
-                    result += ArchiveItem(entry.name, entry.size, entry.isDirectory)
-                    entry = sevenZ.nextEntry
-                }
-                result
-            }
-            else -> archiveStream(pathHint, local).use { stream ->
-                val result = mutableListOf<ArchiveItem>()
-                var entry: ArchiveEntry? = stream.nextEntry
-                while (entry != null && result.size < limit) {
-                    result += ArchiveItem(entry.name, entry.size, entry.isDirectory)
-                    entry = stream.nextEntry
-                }
-                result
-            }
-        }
+        NativeArchive.nativeListLocal(local.absolutePath, pathHint, limit)
+            .map { ArchiveItem(it.name, it.size, it.isDirectory) }
 
     private fun safeFileName(name: String): String = name.replace('\\', '/')
         .substringAfterLast('/')
@@ -162,11 +102,9 @@ object FileViewerRepository {
         if (archiveKind(path) == ArchiveKind.RAR) error("当前构建不支持 RAR 格式")
         val target = File(cacheDir, "fm-archive/${UUID.randomUUID()}/${safeFileName(entryName)}")
         target.parentFile?.mkdirs()
-        if (isSingleCompressed(path)) {
-            compressorStream(path, null).use { input ->
-                target.outputStream().use { output -> copyBounded(input, output, maxBytes) }
-            }
-            return target
+        val direct = File(path)
+        if (direct.isFile && direct.canRead()) {
+            return extractEntryLocal(direct, path, entryName, target, maxBytes)
         }
         val local = copyToCache(path, cacheDir, "arc", 512L * 1024 * 1024)
         return try {
@@ -183,39 +121,14 @@ object FileViewerRepository {
         target: File,
         maxBytes: Int = 32 * 1024 * 1024,
     ): File {
-        when (archiveKind(pathHint)) {
-            ArchiveKind.ZIP -> ZipFile(local).use { zip ->
-                val entry = zip.getEntry(entryName) ?: error("归档中找不到条目：$entryName")
-                if (entry.isDirectory) error("条目是目录：$entryName")
-                zip.getInputStream(entry).use { input ->
-                    target.outputStream().use { output -> copyBounded(input, output, maxBytes) }
-                }
-                return target
-            }
-            ArchiveKind.SEVENZ -> SevenZFile.builder().setFile(local).get().use { sevenZ ->
-                var entry = sevenZ.nextEntry
-                while (entry != null) {
-                    if (entry.name == entryName && !entry.isDirectory) {
-                        sevenZ.getInputStream(entry).use { input ->
-                            target.outputStream().use { output -> copyBounded(input, output, maxBytes) }
-                        }
-                        return target
-                    }
-                    entry = sevenZ.nextEntry
-                }
-            }
-            else -> archiveStream(pathHint, local).use { stream ->
-                var entry: ArchiveEntry? = stream.nextEntry
-                while (entry != null) {
-                    if (entry.name == entryName && !entry.isDirectory) {
-                        target.outputStream().use { output -> copyBounded(stream, output, maxBytes) }
-                        return target
-                    }
-                    entry = stream.nextEntry
-                }
-            }
-        }
-        error("归档中找不到条目：$entryName")
+        NativeArchive.nativeExtractEntryLocal(
+            local.absolutePath,
+            pathHint,
+            entryName,
+            target.absolutePath,
+            maxBytes.toLong(),
+        )
+        return target
     }
 
     private fun copyBounded(input: InputStream, output: java.io.OutputStream, maxBytes: Int) {

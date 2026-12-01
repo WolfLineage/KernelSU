@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
+import com.vorthas.yusu.wallpaper.WallpaperSurfaceRole
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -26,8 +28,45 @@ fun TonalCard(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    wallpaperRole: WallpaperSurfaceRole? =
+        if (containerColor == MaterialTheme.colorScheme.surfaceBright) WallpaperSurfaceRole.Group else null,
     content: @Composable () -> Unit,
 ) {
+    if (LocalFolkWallpaperTokens.current != null && wallpaperRole != null) {
+        val clickModifier = when {
+            onLongClick != null -> Modifier
+                .clip(shape)
+                .combinedClickable(
+                    enabled = enabled,
+                    onClick = onClick ?: {},
+                    onLongClick = onLongClick,
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                )
+
+            onClick != null -> Modifier
+                .clip(shape)
+                .combinedClickable(
+                    enabled = enabled,
+                    onClick = onClick,
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                )
+
+            else -> Modifier
+        }
+        FolkWallpaperSurface(
+            role = wallpaperRole,
+            shape = shape,
+            modifier = modifier.then(clickModifier),
+            fallbackColor = containerColor,
+            fallbackContentColor = contentColor,
+        ) {
+            content()
+        }
+        return
+    }
+
     val colors = CardDefaults.cardColors(
         containerColor = containerColor,
         contentColor = contentColor,

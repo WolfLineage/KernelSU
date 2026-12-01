@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.vorthas.yusu.R
 import com.vorthas.yusu.svc.BridgeService
+import com.vorthas.yusu.ui.LocalMainPagerState
 import com.vorthas.yusu.ui.LocalUiMode
 import com.vorthas.yusu.ui.UiMode
 import com.vorthas.yusu.ui.component.dialog.rememberLoadingDialog
@@ -61,6 +62,7 @@ fun HomePager(
         onPauseOrDispose { }
     }
 
+    val mainPagerState = LocalMainPagerState.current
     val actions = HomeActions(
         onInstallClick = { navigator.push(Route.Install) },
         onOpenUrl = uriHandler::openUri,
@@ -77,6 +79,8 @@ fun HomePager(
                 }
             }
         },
+        onOpenSuperUser = { mainPagerState.animateToPage(1) },
+        onOpenModule = { mainPagerState.animateToPage(2) },
     )
 
     when (LocalUiMode.current) {

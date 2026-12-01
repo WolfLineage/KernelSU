@@ -70,6 +70,7 @@ import com.vorthas.yusu.ui.component.material.TonalCard
 import com.vorthas.yusu.ui.component.material.expressiveTopAppBarColors
 import com.vorthas.yusu.ui.component.rebootlistpopup.RebootListPopup
 import com.vorthas.yusu.ui.component.statustag.StatusTag
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 
 @Composable
 fun HomePagerMaterial(
@@ -202,6 +203,17 @@ private fun StatusCard(
     state: HomeUiState,
     actions: HomeActions,
 ) {
+    val workCardSurface = rememberActiveWorkCardSurface()
+    if (shouldUseGridStatusLayout(workCardSurface)) {
+        HomeGridStatusSection(
+            state = state,
+            actions = actions,
+            workCardSurface = workCardSurface,
+            isMiuix = false,
+        )
+        return
+    }
+    val homeThemeSettings = rememberHomeThemeSettings()
     Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
         val ksuActive = state.ksuVersion != null
         val notInstalled = !ksuActive && state.kernelVersion.isGKI()
@@ -212,6 +224,8 @@ private fun StatusCard(
             MaterialTheme.colorScheme.errorContainer
         }
         val contentColor = MaterialTheme.colorScheme.contentColorFor(containerColor)
+        val wpTokens = LocalFolkWallpaperTokens.current
+        val surfaceColor = wpTokens?.let { containerColor.copy(alpha = it.selection.alpha) } ?: containerColor
 
         val statusIcon = when {
             ksuActive -> Icons.Rounded.CheckCircle
@@ -228,7 +242,7 @@ private fun StatusCard(
             notInstalled -> stringResource(R.string.home_click_to_install)
             else -> stringResource(R.string.home_unsupported_reason)
         }
-        val workingMode = if (ksuActive) {
+        val workingMode = if (ksuActive && !homeThemeSettings.listWorkingCardModeHidden) {
             when (state.lkmMode) {
                 null -> ""
                 true -> "LKM"
@@ -260,7 +274,7 @@ private fun StatusCard(
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = containerColor,
+            color = surfaceColor,
             contentColor = contentColor,
             shape = MaterialTheme.shapes.large,
             onClick = {
@@ -341,6 +355,8 @@ private fun WarningCard(
         WarningLevel.Error -> MaterialTheme.colorScheme.errorContainer
         WarningLevel.Notice -> MaterialTheme.colorScheme.tertiaryContainer
     }
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val surfaceColor = wpTokens?.let { containerColor.copy(alpha = it.selection.alpha) } ?: containerColor
     val content = @Composable {
         Row(
             modifier = Modifier
@@ -355,9 +371,9 @@ private fun WarningCard(
         }
     }
     if (onClick != null) {
-        TonalCard(containerColor = containerColor, onClick = onClick, content = content)
+        TonalCard(containerColor = surfaceColor, onClick = onClick, content = content)
     } else {
-        TonalCard(containerColor = containerColor, content = content)
+        TonalCard(containerColor = surfaceColor, content = content)
     }
 }
 

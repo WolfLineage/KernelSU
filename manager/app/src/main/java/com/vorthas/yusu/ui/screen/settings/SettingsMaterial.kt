@@ -22,15 +22,20 @@ import androidx.compose.material.icons.filled.DeveloperMode
 import androidx.compose.material.icons.filled.DisplaySettings
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LayersClear
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.Text
@@ -42,11 +47,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vorthas.yusu.R
 import com.vorthas.yusu.ui.UiMode
+import com.vorthas.yusu.wallpaper.ThemeLanguage
 import com.vorthas.yusu.ui.component.KsuIsValid
 import com.vorthas.yusu.ui.component.material.ExpressiveScaffold
 import com.vorthas.yusu.ui.component.material.SegmentedColumn
@@ -55,6 +62,8 @@ import com.vorthas.yusu.ui.component.material.SegmentedListItem
 import com.vorthas.yusu.ui.component.material.SegmentedSwitchItem
 import com.vorthas.yusu.ui.component.material.expressiveTopAppBarColors
 import com.vorthas.yusu.ui.component.uninstalldialog.UninstallDialog
+import com.vorthas.yusu.ui.navigation3.LocalNavigator
+import com.vorthas.yusu.ui.navigation3.Route
 
 /**
  * @author weishu
@@ -66,6 +75,7 @@ fun SettingPagerMaterial(
     actions: SettingsScreenActions,
     bottomInnerPadding: Dp,
 ) {
+    val navigator = LocalNavigator.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val showUninstallDialog = rememberSaveable { mutableStateOf(false) }
 
@@ -138,11 +148,67 @@ fun SettingPagerMaterial(
                         )
                     }
                     add {
+                        val langContext = LocalContext.current
+                        val followSystem = stringResource(id = R.string.settings_language_follow_system)
+                        SegmentedDropdownItem(
+                            icon = Icons.Filled.Language,
+                            title = stringResource(id = R.string.settings_language),
+                            summary = stringResource(id = R.string.settings_language_summary),
+                            items = ThemeLanguage.pickerLabels(followSystem),
+                            selectedIndex = ThemeLanguage.selectedPickerIndex(langContext),
+                            onItemSelected = { index -> ThemeLanguage.applyPickerIndex(langContext, index) }
+                        )
+                    }
+                    add {
                         SegmentedListItem(
                             onClick = actions.onOpenTheme,
                             headlineContent = { Text(stringResource(id = R.string.settings_theme)) },
                             supportingContent = { Text(stringResource(id = R.string.settings_theme_summary)) },
                             leadingContent = { Icon(Icons.Filled.Palette, stringResource(id = R.string.settings_theme)) },
+                            trailingContent = {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    null
+                                )
+                            }
+                        )
+                    }
+                    add {
+                        val wallpaperTitle = stringResource(id = R.string.wallpaper_title)
+                        SegmentedListItem(
+                            onClick = { navigator.push(Route.Wallpaper) },
+                            headlineContent = { Text(wallpaperTitle) },
+                            supportingContent = { Text(stringResource(id = R.string.settings_wallpaper_summary)) },
+                            leadingContent = { Icon(Icons.Filled.Wallpaper, wallpaperTitle) },
+                            trailingContent = {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    null
+                                )
+                            }
+                        )
+                    }
+                    add {
+                        val themeStoreTitle = stringResource(id = R.string.theme_store_title)
+                        SegmentedListItem(
+                            onClick = { navigator.push(Route.ThemeStore) },
+                            headlineContent = { Text(themeStoreTitle) },
+                            supportingContent = { Text(stringResource(id = R.string.theme_store_subtitle)) },
+                            leadingContent = { Icon(Icons.Filled.Storefront, themeStoreTitle) },
+                            trailingContent = {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    null
+                                )
+                            }
+                        )
+                    }
+                    add {
+                        val myThemesTitle = stringResource(id = R.string.my_themes_title)
+                        SegmentedListItem(
+                            onClick = { navigator.push(Route.MyThemes) },
+                            headlineContent = { Text(myThemesTitle) },
+                            leadingContent = { Icon(Icons.Filled.Style, myThemesTitle) },
                             trailingContent = {
                                 Icon(
                                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -379,6 +445,26 @@ fun SettingPagerMaterial(
                     )
                 )
             }
+
+            SegmentedColumn(
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
+                content = listOf(
+                    {
+                        val about = stringResource(id = R.string.about)
+                        SegmentedListItem(
+                            onClick = actions.onOpenAbout,
+                            headlineContent = { Text(about) },
+                            leadingContent = { Icon(Icons.Filled.Info, about) },
+                            trailingContent = {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    null
+                                )
+                            }
+                        )
+                    }
+                )
+            )
 
             Spacer(modifier = Modifier.height(bottomInnerPadding))
         }

@@ -38,10 +38,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import com.vorthas.yusu.R
 import com.vorthas.yusu.data.filemanager.FileManagerRepository
+import com.vorthas.yusu.ui.component.material.ChromeEdge
+import com.vorthas.yusu.ui.component.material.WallpaperChromeZone
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,26 +77,31 @@ internal fun FileManagerScreenMiuix(
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
 
+    val wpTokens = LocalFolkWallpaperTokens.current
+
     Scaffold(
+        containerColor = if (wpTokens != null) Color.Transparent else MiuixTheme.colorScheme.surface,
         topBar = {
             // Same Miuix TopAppBar component other pages use, so title size/position match.
-            TopAppBar(
-                color = MiuixTheme.colorScheme.surface,
-                title = stringResource(if (state.pickMode) R.string.pick_file_title else R.string.file_manager),
-                navigationIcon = {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Filled.Menu, contentDescription = "菜单", tint = MiuixTheme.colorScheme.onBackground)
-                    }
-                },
-                actions = {
-                    IconButton(onClick = actions.onShowBookmarks) {
-                        Icon(Icons.Filled.Bookmark, contentDescription = "书签", tint = MiuixTheme.colorScheme.onBackground)
-                    }
-                    IconButton(onClick = { searchOpen = true }) {
-                        Icon(Icons.Outlined.Search, contentDescription = "搜索", tint = MiuixTheme.colorScheme.onBackground)
-                    }
-                },
-            )
+            WallpaperChromeZone(edge = ChromeEdge.Top) {
+                TopAppBar(
+                    color = if (wpTokens != null) Color.Transparent else MiuixTheme.colorScheme.surface,
+                    title = stringResource(if (state.pickMode) R.string.pick_file_title else R.string.file_manager),
+                    navigationIcon = {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Filled.Menu, contentDescription = "菜单", tint = MiuixTheme.colorScheme.onBackground)
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = actions.onShowBookmarks) {
+                            Icon(Icons.Filled.Bookmark, contentDescription = "书签", tint = MiuixTheme.colorScheme.onBackground)
+                        }
+                        IconButton(onClick = { searchOpen = true }) {
+                            Icon(Icons.Outlined.Search, contentDescription = "搜索", tint = MiuixTheme.colorScheme.onBackground)
+                        }
+                    },
+                )
+            }
         },
         popupHost = {},
     ) { padding ->

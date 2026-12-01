@@ -73,6 +73,7 @@ import com.vorthas.yusu.ui.component.material.SegmentedListItem
 import com.vorthas.yusu.ui.component.statustag.StatusTag
 import com.vorthas.yusu.ui.util.ownerNameForUid
 import com.vorthas.yusu.ui.viewmodel.AppSortType
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 
 @Composable
 fun SuperUserPagerMaterial(
@@ -437,14 +438,15 @@ private fun SimpleAppItem(
     matched: Boolean = false,
     onNavigate: () -> Unit,
 ) {
+    val wpTokens = LocalFolkWallpaperTokens.current
     ListItem(
         onClick = onNavigate,
         modifier = Modifier.padding(horizontal = 4.dp),
         colors = ListItemDefaults.colors(
             containerColor = if (matched) {
-                colorScheme.secondaryContainer
+                wpTokens?.selection?.fill ?: colorScheme.secondaryContainer
             } else {
-                colorScheme.surfaceColorAtElevation(3.dp)
+                wpTokens?.raised?.fill ?: colorScheme.surfaceColorAtElevation(3.dp)
             }
         ),
         content = { Text(app.label, overflow = TextOverflow.Ellipsis, maxLines = 1) },

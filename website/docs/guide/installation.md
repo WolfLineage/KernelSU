@@ -6,7 +6,7 @@ description: How to install KernelSU on Android GKI devices. Check device suppor
 
 ## Check if your device is supported
 
-Download KernelSU manager from [GitHub Releases](https://github.com/tiann/KernelSU/releases) and install it on your device:
+Download KernelSU manager from [GitHub Releases](https://github.com/WolfLineage/KernelSU/releases) and install it on your device:
 
 - If the app shows `Unsupported`, it means that **you should compile the kernel yourself**, KernelSU won't and will never provide a boot.img file for you to flash.
 - If the app shows `Not installed`, then your device is officially supported by KernelSU.
@@ -121,7 +121,7 @@ Since 3.3.0, if you are installing KernelSU for the first time without root, aft
 
 If you don't want to use the manager, you can also use the command line to install LKM. The `ksud` tool provided by KernelSU can help you quickly patch the official firmware and then flash it.
 
-This tool supports macOS, Linux, and Windows. You can download the corresponding version from [GitHub Release](https://github.com/tiann/KernelSU/releases).
+This tool supports macOS, Linux, and Windows. You can download the corresponding version from [GitHub Release](https://github.com/WolfLineage/KernelSU/releases).
 
 Usage: `ksud boot-patch` you can check the command line help for specific options.
 
@@ -270,7 +270,7 @@ Prerequisite: Your device must have a custom Recovery, such as TWRP. If there is
 
 Steps:
 
-1. On [GitHub Releases](https://github.com/tiann/KernelSU/releases), download the ZIP package starting with `AnyKernel3` that matches your device's version. For example, if the device's kernel version is `android12-5.10.66`, then you should download the `AnyKernel3-android12-5.10.66_yyyy-MM.zip` file (where `yyyy` is the year and `MM` is the month).
+1. On [GitHub Releases](https://github.com/WolfLineage/KernelSU/releases), download the ZIP package starting with `AnyKernel3` that matches your device's version. For example, if the device's kernel version is `android12-5.10.66`, then you should download the `AnyKernel3-android12-5.10.66_yyyy-MM.zip` file (where `yyyy` is the year and `MM` is the month).
 2. Reboot the device into TWRP.
 3. Use ADB to place AnyKernel3-*.zip into the device's `/sdcard` location and choose to install it in the TWRP GUI, or you can directly run `adb sideload AnyKernel-*.zip` to install.
 

@@ -42,6 +42,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.filled.Brightness1
 import androidx.compose.material.icons.filled.Brightness3
@@ -53,9 +54,11 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DesignServices
 import androidx.compose.material.icons.rounded.Pin
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.ViewCarousel
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
@@ -90,10 +93,13 @@ import com.vorthas.yusu.ui.component.material.ExpressiveScaffold
 import com.vorthas.yusu.ui.component.material.ExpressiveToggleButton
 import com.vorthas.yusu.ui.component.material.SegmentedColumn
 import com.vorthas.yusu.ui.component.material.SegmentedDropdownItem
+import com.vorthas.yusu.ui.component.material.SegmentedListItem
 import com.vorthas.yusu.ui.component.material.SegmentedSwitchItem
 import com.vorthas.yusu.ui.component.material.TonalCard
 import com.vorthas.yusu.ui.component.material.TopBarBackButton
 import com.vorthas.yusu.ui.component.material.expressiveTopAppBarColors
+import com.vorthas.yusu.ui.navigation3.LocalNavigator
+import com.vorthas.yusu.ui.navigation3.Route
 import com.vorthas.yusu.ui.theme.ColorMode
 import com.vorthas.yusu.ui.theme.keyColorOptions
 import com.vorthas.yusu.ui.theme.rememberKernelSUColorScheme
@@ -104,6 +110,7 @@ fun ColorPaletteScreenMaterial(
     state: ColorPaletteUiState,
     actions: ColorPaletteScreenActions,
 ) {
+    val navigator = LocalNavigator.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val uiState = state.uiState
     val currentColorMode = state.currentColorMode
@@ -263,6 +270,49 @@ fun ColorPaletteScreenMaterial(
                                 selectedIndex = specs.indexOf(colorSpec).coerceAtLeast(0),
                                 onItemSelected = { index ->
                                     actions.onSetColorSpec(specs[index].name)
+                                }
+                            )
+                        }
+                    )
+                )
+            }
+
+            item {
+                SegmentedColumn(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    content = listOf(
+                        {
+                            val wallpaperTitle = stringResource(id = R.string.wallpaper_title)
+                            SegmentedListItem(
+                                onClick = { navigator.push(Route.Wallpaper) },
+                                headlineContent = { Text(wallpaperTitle) },
+                                supportingContent = { Text(stringResource(id = R.string.settings_wallpaper_summary)) },
+                                leadingContent = { Icon(Icons.Rounded.Wallpaper, wallpaperTitle) },
+                                trailingContent = {
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                                }
+                            )
+                        },
+                        {
+                            val themeStoreTitle = stringResource(id = R.string.theme_store_title)
+                            SegmentedListItem(
+                                onClick = { navigator.push(Route.ThemeStore) },
+                                headlineContent = { Text(themeStoreTitle) },
+                                supportingContent = { Text(stringResource(id = R.string.theme_store_subtitle)) },
+                                leadingContent = { Icon(Icons.Rounded.Storefront, themeStoreTitle) },
+                                trailingContent = {
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                                }
+                            )
+                        },
+                        {
+                            val myThemesTitle = stringResource(id = R.string.my_themes_title)
+                            SegmentedListItem(
+                                onClick = { navigator.push(Route.MyThemes) },
+                                headlineContent = { Text(myThemesTitle) },
+                                leadingContent = { Icon(Icons.Rounded.Style, myThemesTitle) },
+                                trailingContent = {
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
                                 }
                             )
                         }

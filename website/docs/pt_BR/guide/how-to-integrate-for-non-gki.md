@@ -23,11 +23,11 @@ O KernelSU usa kprobe para fazer ganchos do kernel, se o kprobe funcionar bem em
 Primeiro, adicione o KernelSU à árvore de origem do kernel:
 
 ```sh
-curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s v0.9.5
+curl -LSs "https://raw.githubusercontent.com/WolfLineage/KernelSU/main/kernel/setup.sh" | bash -s v0.9.5
 ```
 
 ::: info INFORMAÇÕES
-[KernelSU 1.0 e versões posteriores não suportam mais kernels não-GKI](https://github.com/tiann/KernelSU/issues/1705). A última versão suportada é a `v0.9.5`, portanto, certifique-se de usar a versão correta.
+[KernelSU 1.0 e versões posteriores não suportam mais kernels não-GKI](https://github.com/WolfLineage/KernelSU/issues/1705). A última versão suportada é a `v0.9.5`, portanto, certifique-se de usar a versão correta.
 :::
 
 Então, você deve verificar se o kprobe está ativado na configuração do seu kernel. Caso não esteja, adicione estas configurações a ele:
@@ -59,7 +59,7 @@ Se o kprobe não funcionar no seu kernel (isso pode ser causado por um bug no up
 Primeiro, adicione o KernelSU à árvore de origem do kernel:
 
 ```sh
-curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s v0.9.5
+curl -LSs "https://raw.githubusercontent.com/WolfLineage/KernelSU/main/kernel/setup.sh" | bash -s v0.9.5
 ```
 
 Tenha em mente que, em alguns dispositivos, seu defconfig pode estar localizado em `arch/arm64/configs` ou em outros casos pode estar em `arch/arm64/configs/vendor/your_defconfig`. Independentemente do defconfig que você estiver usando, certifique-se de ativar `CONFIG_KSU` com `y` para ativa-lo ou `n` para desativa-lo. Por exemplo, se optar por ativá-lo, seu defconfig deverá conter a seguinte linha:
@@ -79,7 +79,7 @@ index ac59664eaecf..bdd585e1d2cc 100644
 --- a/fs/exec.c
 +++ b/fs/exec.c
 @@ -1890,11 +1890,14 @@ static int __do_execve_file(int fd, struct filename *filename,
- 	return retval;
+     return retval;
  }
 
 +#ifdef CONFIG_KSU
@@ -90,9 +90,9 @@ index ac59664eaecf..bdd585e1d2cc 100644
 +				 void *argv, void *envp, int *flags);
 +#endif
  static int do_execveat_common(int fd, struct filename *filename,
- 			      struct user_arg_ptr argv,
- 			      struct user_arg_ptr envp,
- 			      int flags)
+                   struct user_arg_ptr argv,
+                   struct user_arg_ptr envp,
+                   int flags)
  {
 +   #ifdef CONFIG_KSU
 +	if (unlikely(ksu_execveat_hook))
@@ -100,7 +100,7 @@ index ac59664eaecf..bdd585e1d2cc 100644
 +	else
 +		ksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);
 +   #endif
- 	return __do_execve_file(fd, filename, argv, envp, flags, NULL);
+     return __do_execve_file(fd, filename, argv, envp, flags, NULL);
  }
 ```
 ```diff[open.c]
@@ -109,7 +109,7 @@ index 05036d819197..965b84d486b8 100644
 --- a/fs/open.c
 +++ b/fs/open.c
 @@ -348,6 +348,8 @@ SYSCALL_DEFINE4(fallocate, int, fd, int, mode, loff_t, offset, loff_t, len)
- 	return ksys_fallocate(fd, mode, offset, len);
+     return ksys_fallocate(fd, mode, offset, len);
  }
 
 +#ifdef CONFIG_KSU
@@ -123,19 +123,19 @@ index 05036d819197..965b84d486b8 100644
   */
  long do_faccessat(int dfd, const char __user *filename, int mode)
  {
- 	const struct cred *old_cred;
- 	struct cred *override_cred;
- 	struct path path;
- 	struct inode *inode;
- 	struct vfsmount *mnt;
- 	int res;
- 	unsigned int lookup_flags = LOOKUP_FOLLOW;
+     const struct cred *old_cred;
+     struct cred *override_cred;
+     struct path path;
+     struct inode *inode;
+     struct vfsmount *mnt;
+     int res;
+     unsigned int lookup_flags = LOOKUP_FOLLOW;
 +   #ifdef CONFIG_KSU
 +	ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
 +   #endif
- 
- 	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
- 		return -EINVAL;
+
+     if (mode & ~S_IRWXO)    /* where's F_OK, X_OK, W_OK, R_OK? */
+         return -EINVAL;
 ```
 ```diff[read_write.c]
 diff --git a/fs/read_write.c b/fs/read_write.c
@@ -153,15 +153,15 @@ index 650fc7e0f3a6..55be193913b6 100644
 +#endif
  ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
  {
- 	ssize_t ret;
-+   #ifdef CONFIG_KSU 
+     ssize_t ret;
++   #ifdef CONFIG_KSU
 +	if (unlikely(ksu_vfs_read_hook))
 +		ksu_handle_vfs_read(&file, &buf, &count, &pos);
 +   #endif
 +
- 	if (!(file->f_mode & FMODE_READ))
- 		return -EBADF;
- 	if (!(file->f_mode & FMODE_CAN_READ))
+     if (!(file->f_mode & FMODE_READ))
+         return -EBADF;
+     if (!(file->f_mode & FMODE_CAN_READ))
 ```
 ```diff[stat.c]
 diff --git a/fs/stat.c b/fs/stat.c
@@ -180,15 +180,15 @@ index 376543199b5a..82adcef03ecc 100644
   * vfs_statx - Obtenha atributos básicos e extras por filename
   * @dfd: Um descritor de arquivo que representa o diretório base para um filename relativo
 @@ -170,6 +172,7 @@ int vfs_statx(int dfd, const char __user *filename, int flags,
- 	int error = -EINVAL;
- 	unsigned int lookup_flags = LOOKUP_FOLLOW | LOOKUP_AUTOMOUNT;
+     int error = -EINVAL;
+     unsigned int lookup_flags = LOOKUP_FOLLOW | LOOKUP_AUTOMOUNT;
 
 +   #ifdef CONFIG_KSU
 +	ksu_handle_stat(&dfd, &filename, &flags);
 +   #endif
- 	if ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |
- 		       AT_EMPTY_PATH | KSTAT_QUERY_FLAGS)) != 0)
- 		return -EINVAL;
+     if ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |
+                AT_EMPTY_PATH | KSTAT_QUERY_FLAGS)) != 0)
+         return -EINVAL;
 ```
 
 :::
@@ -215,18 +215,18 @@ index 068fdbcc9e26..5348b7bb9db2 100644
 +extern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);
 +#endif
  int vfs_fstatat(int dfd, const char __user *filename, struct kstat *stat,
- 		int flag)
+         int flag)
  {
 @@ -94,6 +96,8 @@ int vfs_fstatat(int dfd, const char __user *filename, struct kstat *stat,
- 	int error = -EINVAL;
- 	unsigned int lookup_flags = 0;
-+   #ifdef CONFIG_KSU 
+     int error = -EINVAL;
+     unsigned int lookup_flags = 0;
++   #ifdef CONFIG_KSU
 +	ksu_handle_stat(&dfd, &filename, &flag);
 +   #endif
 +
- 	if ((flag & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |
- 		      AT_EMPTY_PATH)) != 0)
- 		goto out;
+     if ((flag & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |
+               AT_EMPTY_PATH)) != 0)
+         goto out;
 ```
 
 Para kernels anteriores ao 4.17, se você não conseguir encontrar `do_faccessat`, basta ir até a definição do syscall `faccessat` e fazer a chamada lá:
@@ -237,7 +237,7 @@ index 2ff887661237..e758d7db7663 100644
 --- a/fs/open.c
 +++ b/fs/open.c
 @@ -355,6 +355,9 @@ SYSCALL_DEFINE4(fallocate, int, fd, int, mode, loff_t, offset, loff_t, len)
- 	return error;
+     return error;
  }
 
 +#ifdef CONFIG_KSU
@@ -249,14 +249,14 @@ index 2ff887661237..e758d7db7663 100644
   * access() precisa usar o uid/gid real, não o uid/gid efetivo.
   * Fazemos isso limpando temporariamente todos os recursos relacionados ao FS e
 @@ -370,6 +373,8 @@ SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
- 	int res;
- 	unsigned int lookup_flags = LOOKUP_FOLLOW;
+     int res;
+     unsigned int lookup_flags = LOOKUP_FOLLOW;
 +   #ifdef CONFIG_KSU
 +	ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
 +   #endif
 +
- 	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
- 		return -EINVAL;
+     if (mode & ~S_IRWXO)    /* where's F_OK, X_OK, W_OK, R_OK? */
+         return -EINVAL;
 ```
 
 ### Modo de Segurança
@@ -273,7 +273,7 @@ index 45306f9ef247..815091ebfca4 100755
 --- a/drivers/input/input.c
 +++ b/drivers/input/input.c
 @@ -367,10 +367,13 @@ static int input_get_disposition(struct input_dev *dev,
- 	return disposition;
+     return disposition;
  }
 
 +#ifdef CONFIG_KSU
@@ -282,16 +282,16 @@ index 45306f9ef247..815091ebfca4 100755
 +#endif
 +
  static void input_handle_event(struct input_dev *dev,
- 			       unsigned int type, unsigned int code, int value)
+                    unsigned int type, unsigned int code, int value)
  {
 	int disposition = input_get_disposition(dev, type, code, &value);
 +   #ifdef CONFIG_KSU
 +	if (unlikely(ksu_input_hook))
 +		ksu_handle_input_handle_event(&type, &code, &value);
 +   #endif
- 
- 	if (disposition != INPUT_IGNORE_EVENT && type != EV_SYN)
- 		add_input_randomness(type, code, value);
+
+     if (disposition != INPUT_IGNORE_EVENT && type != EV_SYN)
+         add_input_randomness(type, code, value);
 ```
 
 ::: info ENTRANDO NO MODO DE SEGURANÇA ACIDENTALMENTE?

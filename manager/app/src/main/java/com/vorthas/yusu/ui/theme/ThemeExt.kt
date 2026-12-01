@@ -1,10 +1,15 @@
+/*
+ * Includes color-scheme helpers ported and adapted from LyraVoid/FinaSU and LyraVoid/FolkPatch (GPL-3.0).
+ */
 package com.vorthas.yusu.ui.theme
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -20,10 +25,31 @@ fun ColorScheme.amoledBackground(amoled: Boolean): ColorScheme =
         surfaceDim = Color.Black,
         surfaceContainerLowest = Color.Black,
         surfaceContainerLow = Color.Black,
-        surfaceContainer = Color.Black,
-        surfaceContainerHigh = Color.Black,
-        surfaceContainerHighest = Color.Black,
+        surfaceContainer = Color(0xFF020202),
+        surfaceVariant = Color(0xFF080808),
+        surfaceContainerHigh = Color(0xFF080808),
+        surfaceContainerHighest = Color(0xFF0C0C0C),
+        surfaceBright = Color(0xFF101010),
     )
+
+/**
+ * Pins the error family to the fixed Material 3 error palette.
+ *
+ * MaterialKolor derives error from the seed, so the hue drifts with the user's
+ * wallpaper: the same "not installed" card can render as the standard soft
+ * `errorContainer` on one wallpaper and a loud saturated red on another. Attention
+ * and destructive states must stay recognisable, so we keep the semantic error
+ * role fixed whatever the wallpaper does.
+ */
+fun ColorScheme.withSemanticError(isDark: Boolean): ColorScheme {
+    val semantic = if (isDark) darkColorScheme() else lightColorScheme()
+    return copy(
+        error = semantic.error,
+        onError = semantic.onError,
+        errorContainer = semantic.errorContainer,
+        onErrorContainer = semantic.onErrorContainer,
+    )
+}
 
 @Composable
 fun rememberKernelSUColorScheme(
@@ -32,20 +58,32 @@ fun rememberKernelSUColorScheme(
     isAmoled: Boolean,
     paletteStyle: PaletteStyle,
     colorSpec: ColorSpec.SpecVersion,
+    contrastLevel: Double = 0.0,
+    generationMode: String = "custom",
 ): ColorScheme {
     val context = LocalContext.current
+    if (generationMode == "classic" && seedColor == Color.Unspecified) {
+        return (if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context))
+            .withSemanticError(isDark).amoledBackground(isAmoled)
+    }
+    if (generationMode == "classic") {
+        FptPalette.scheme(seedColor, isDark)?.let {
+            return it.withSemanticError(isDark).amoledBackground(isAmoled)
+        }
+    }
     val seed = if (seedColor == Color.Unspecified) {
         (if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)).primary
     } else {
-        seedColor
+        FptPalette.seed(seedColor, isDark)
     }
     return rememberDynamicColorScheme(
         seedColor = seed,
         isDark = isDark,
-        isAmoled = isAmoled,
+        isAmoled = false,
         style = paletteStyle,
         specVersion = colorSpec.effectiveFor(paletteStyle),
-    ).amoledBackground(isAmoled)
+        contrastLevel = if (generationMode == "custom") contrastLevel else 0.0,
+    ).withSemanticError(isDark).amoledBackground(isAmoled)
 }
 
 @Composable

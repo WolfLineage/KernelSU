@@ -68,7 +68,7 @@ fun AboutScreenMaterial(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
-                        .padding(vertical = 48.dp),
+                        .padding(top = 24.dp, bottom = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(
@@ -95,6 +95,12 @@ fun AboutScreenMaterial(
                         fontSize = MaterialTheme.typography.bodyMedium.fontSize
                     )
                 }
+            }
+            item {
+                HoneycombCreditsCard(
+                    onOpenLink = actions.onOpenLink,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
             }
             item {
                 SegmentedColumn(
