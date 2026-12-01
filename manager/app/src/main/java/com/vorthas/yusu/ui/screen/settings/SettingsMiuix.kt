@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LayersClear
 import androidx.compose.material.icons.rounded.Palette
@@ -585,6 +586,27 @@ fun SettingPagerMiuix(
                                 onDismissRequest = { showUninstallDialog.value = false }
                             )
                         }
+                    }
+
+                    Card(
+                        modifier = Modifier
+                            .padding(vertical = 12.dp)
+                            .fillMaxWidth(),
+                        colors = cardColors,
+                    ) {
+                        val about = stringResource(id = R.string.about)
+                        ArrowPreference(
+                            title = about,
+                            startAction = {
+                                Icon(
+                                    Icons.Rounded.Info,
+                                    modifier = Modifier.padding(end = 6.dp),
+                                    contentDescription = about,
+                                    tint = colorScheme.onBackground
+                                )
+                            },
+                            onClick = actions.onOpenAbout,
+                        )
                     }
 
                     Spacer(Modifier.height(bottomInnerPadding))

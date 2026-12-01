@@ -88,4 +88,5 @@ data class SettingsScreenActions(
     val onSetUseSoftReboot: (Boolean) -> Unit,
     val onSetEnableFileManager: (Boolean) -> Unit,
     val onSetEnableTerminal: (Boolean) -> Unit,
+    val onOpenAbout: () -> Unit,
 )

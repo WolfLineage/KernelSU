@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.DeveloperMode
 import androidx.compose.material.icons.filled.DisplaySettings
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LayersClear
 import androidx.compose.material.icons.filled.Palette
@@ -444,6 +445,26 @@ fun SettingPagerMaterial(
                     )
                 )
             }
+
+            SegmentedColumn(
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
+                content = listOf(
+                    {
+                        val about = stringResource(id = R.string.about)
+                        SegmentedListItem(
+                            onClick = actions.onOpenAbout,
+                            headlineContent = { Text(about) },
+                            leadingContent = { Icon(Icons.Filled.Info, about) },
+                            trailingContent = {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    null
+                                )
+                            }
+                        )
+                    }
+                )
+            )
 
             Spacer(modifier = Modifier.height(bottomInnerPadding))
         }
