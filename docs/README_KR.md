@@ -2,13 +2,13 @@
 
 # KernelSU
 
-<img src="https://kernelsu.org/logo.png" style="width: 96px;" alt="logo">
+<img src="./logo.png" style="width: 96px;" alt="logo">
 
 안드로이드 기기에서 사용되는 커널 기반 루팅 솔루션입니다.
 
 [![Latest release](https://img.shields.io/github/v/release/WolfLineage/KernelSU?label=Release&logo=github)](https://github.com/WolfLineage/KernelSU/releases/latest)
 [![Weblate](https://img.shields.io/badge/Localization-Weblate-teal?logo=weblate)](https://hosted.weblate.org/engage/kernelsu)
-[![Channel](https://img.shields.io/badge/Follow-Telegram-blue.svg?logo=telegram)](https://t.me/KernelSU)
+[![Channel](https://img.shields.io/badge/Follow-Telegram-blue.svg?logo=telegram)](https://t.me/Yeaa886)
 [![License: GPL v2](https://img.shields.io/badge/License-GPL%20v2-orange.svg?logo=gnu)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
 [![GitHub License](https://img.shields.io/github/license/WolfLineage/KernelSU?logo=gnu)](/LICENSE)
 
@@ -41,7 +41,7 @@ KernelSU 번역을 돕거나 기존 번역을 개선하려면 [Weblate](https://
 
 ## 토론
 
-- 텔레그램: [@KernelSU](https://t.me/KernelSU)
+- 텔레그램: [@KernelSU](https://t.me/Yeaa886)
 
 ## 보안
 

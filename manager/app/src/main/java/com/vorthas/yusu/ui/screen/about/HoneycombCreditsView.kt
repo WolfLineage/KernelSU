@@ -195,9 +195,9 @@ fun HoneycombCreditsCard(
                 name = "YuSU",
                 role = roleProject,
                 description = yusuDesc,
-                accentColor = Color(0xFF4F8CFF),
-                secondaryColor = Color(0xFF2855D6),
-                drawableIconRes = R.drawable.ic_launcher_foreground,
+                accentColor = Color(0xFFE88B5A),
+                secondaryColor = Color(0xFFB55B37),
+                avatarRes = R.drawable.ic_launcher_icon,
             ),
             HoneycombBubble(
                 id = "github_repo",
