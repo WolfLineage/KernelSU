@@ -67,11 +67,19 @@ jobs:
       - name: Display structure of downloaded files
         run: ls -R
 
+      - name: Collect release files
+        run: |
+          mkdir -p release_assets
+          cp manager/*.apk release_assets/
+          shopt -s nullglob
+          for f in lkm/lkm-*_kernelsu.ko ksud/ksud-* ksuinit/*; do
+            if [ -f "$f" ]; then
+              cp "$f" release_assets/
+            fi
+          done
+          ls -la release_assets/
+
       - name: release
         uses: softprops/action-gh-release@v3
         with:
-          files: |
-            manager/*.apk
-            lkm/lkm-*_kernelsu.ko
-            ksud/ksud-*
-            ksuinit/*
+          files: release_assets/*

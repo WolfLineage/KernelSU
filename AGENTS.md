@@ -87,7 +87,7 @@ yarn docs:build  # Production build
 - Do not rely on plain host `cargo check` alone; validate Android targets (`aarch64-linux-android` and `x86_64-linux-android`).
 - Manager builds and runtime expect the embedded daemon binary as `libysd.so` (staged in `jniLibs` or repacked via `repack_apk.py`); builds fail if it is missing.
 - `website/` CI builds with `yarn` (`website/yarn.lock`); keep lockfile updates aligned with `yarn`.
-- Fixed version `35300` (`3.5.3`) is synchronized across `manager/build.gradle.kts`, `kernel/Kbuild`, and `userspace/ksud/build.rs`; update all three together for a release, and do not modify them in ordinary fix PRs.
+- Manager `versionCode` uses `32500 + git rev-list --count HEAD` (`manager/build.gradle.kts`) so every commit increments monotonically above `35300` without rigid multiples of 100, while `managerBaseVersionName` tracks semantic changes (exact git tag on releases, `-g<sha>` suffix on dev builds). If `kernel/` is untouched, only Manager needs to be built.
 
 ## Git Commit
 

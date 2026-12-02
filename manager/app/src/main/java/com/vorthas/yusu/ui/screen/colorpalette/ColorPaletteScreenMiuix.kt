@@ -3,8 +3,13 @@ package com.vorthas.yusu.ui.screen.colorpalette
 import android.annotation.SuppressLint
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,10 +42,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.CallToAction
 import androidx.compose.material.icons.rounded.Colorize
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DesignServices
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Style
@@ -61,10 +70,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +90,7 @@ import com.vorthas.yusu.R
 import com.vorthas.yusu.ui.component.bottombar.useNavigationRail
 import com.vorthas.yusu.ui.component.material.ChromeEdge
 import com.vorthas.yusu.ui.component.material.WallpaperChromeZone
+import com.vorthas.yusu.ui.component.material.folkPressScale
 import com.vorthas.yusu.ui.component.miuix.ScaleDialog
 import com.vorthas.yusu.ui.navigation3.LocalNavigator
 import com.vorthas.yusu.ui.navigation3.Route
@@ -92,7 +108,6 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -180,19 +195,18 @@ fun ColorPaletteScreenMiuix(
                         paletteStyle = state.currentPaletteStyle,
                         colorSpec = state.currentColorSpec,
                     )
-                    Spacer(modifier = Modifier.height(72.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
 
                     val themeItems = listOf(
-                        stringResource(id = R.string.settings_theme_mode_system),
-                        stringResource(id = R.string.settings_theme_mode_light),
-                        stringResource(id = R.string.settings_theme_mode_dark),
+                        Icons.Rounded.BrightnessAuto to stringResource(id = R.string.settings_theme_mode_system),
+                        Icons.Rounded.LightMode to stringResource(id = R.string.settings_theme_mode_light),
+                        Icons.Rounded.DarkMode to stringResource(id = R.string.settings_theme_mode_dark),
                     )
-                    TabRow(
-                        tabs = themeItems,
-                        selectedTabIndex = (if (uiState.themeMode >= 3) uiState.themeMode - 3 else uiState.themeMode).coerceIn(0, 2),
-                        onTabSelected = { index ->
-                            actions.onSetThemeMode(index)
-                        },
+                    ThemeModeSegmentedBarMiuix(
+                        items = themeItems,
+                        selectedIndex = (if (uiState.themeMode >= 3) uiState.themeMode - 3 else uiState.themeMode).coerceIn(0, 2),
+                        isDark = isDark,
+                        onSelected = actions.onSetThemeMode,
                     )
 
                     Card(
@@ -581,6 +595,97 @@ fun ColorPaletteScreenMiuix(
                                     WindowInsets.captionBar.asPaddingValues().calculateBottomPadding() +
                                     12.dp
                         )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeModeSegmentedBarMiuix(
+    items: List<Pair<ImageVector, String>>,
+    selectedIndex: Int,
+    isDark: Boolean,
+    onSelected: (Int) -> Unit,
+) {
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val haptic = LocalHapticFeedback.current
+    val safeIndex = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+
+    val trackColor = wpTokens?.group?.fill ?: colorScheme.surfaceContainer
+    val pillColor = wpTokens?.selection?.fill
+        ?: if (isDark) colorScheme.secondaryContainer else colorScheme.surface
+    val selectedContentColor = wpTokens?.selection?.contentColor ?: colorScheme.onBackground
+    val unselectedContentColor = wpTokens?.group?.supportingColor ?: colorScheme.onSurfaceVariantSummary
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(46.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(trackColor)
+            .padding(4.dp),
+    ) {
+        val count = items.size.coerceAtLeast(1)
+        val segmentWidth = maxWidth / count
+        val indicatorOffset by animateDpAsState(
+            targetValue = segmentWidth * safeIndex,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+            label = "themeModeIndicatorOffset",
+        )
+
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorOffset)
+                .width(segmentWidth)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(12.dp))
+                .background(pillColor),
+        )
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            items.forEachIndexed { index, (icon, label) ->
+                val selected = index == safeIndex
+                val interactionSource = remember { MutableInteractionSource() }
+                val contentColor by animateColorAsState(
+                    targetValue = if (selected) selectedContentColor else unselectedContentColor,
+                    label = "themeModeItemColor",
+                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .folkPressScale(interactionSource)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            role = Role.Tab,
+                        ) {
+                            if (!selected) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelected(index)
+                            }
+                        }
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = contentColor,
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = label,
+                        fontSize = 14.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

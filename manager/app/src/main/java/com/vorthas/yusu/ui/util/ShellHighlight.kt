@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 
 enum class ShellTokenKind { COMMENT, STRING, VARIABLE, KEYWORD }
 
@@ -22,16 +23,16 @@ data class ShellHighlightColors(
 ) {
     companion object {
         private val light = ShellHighlightColors(
-            comment = Color(0xFF6A737D),
-            string = Color(0xFF032F62),
-            variable = Color(0xFFE36209),
-            keyword = Color(0xFFD73A49),
+            comment = Color(0xFF8C8C8C),
+            string = Color(0xFF067D17),
+            variable = Color(0xFF871094),
+            keyword = Color(0xFF0033B3),
         )
         private val dark = ShellHighlightColors(
-            comment = Color(0xFF8B949E),
-            string = Color(0xFFA5D6FF),
-            variable = Color(0xFFFFA657),
-            keyword = Color(0xFFFF7B72),
+            comment = Color(0xFF808080),
+            string = Color(0xFF6A8759),
+            variable = Color(0xFF9876AA),
+            keyword = Color(0xFFCC7832),
         )
 
         /** Fixed code colors that stay readable on [background], independent of the app accent. */
@@ -206,7 +207,7 @@ fun highlightShell(src: String, colors: ShellHighlightColors): AnnotatedString {
             ShellTokenKind.COMMENT -> SpanStyle(color = colors.comment, fontStyle = FontStyle.Italic)
             ShellTokenKind.STRING -> SpanStyle(color = colors.string)
             ShellTokenKind.VARIABLE -> SpanStyle(color = colors.variable)
-            ShellTokenKind.KEYWORD -> SpanStyle(color = colors.keyword)
+            ShellTokenKind.KEYWORD -> SpanStyle(color = colors.keyword, fontWeight = FontWeight.Bold)
         }
         builder.addStyle(style, token.start, token.end)
     }

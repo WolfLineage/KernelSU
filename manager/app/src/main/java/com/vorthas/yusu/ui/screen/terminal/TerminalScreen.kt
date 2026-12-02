@@ -6,24 +6,38 @@ import android.content.Context
 import android.os.SystemClock
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -31,26 +45,26 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.TopAppBar
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
 import com.vorthas.yusu.ui.component.material.ChromeEdge
 import com.vorthas.yusu.ui.component.material.WallpaperChromeZone
 import com.vorthas.yusu.ui.component.material.expressiveTopAppBarColors
+import com.vorthas.yusu.ui.theme.LocalEnableBlur
+import com.vorthas.yusu.ui.util.BlurredBar
+import com.vorthas.yusu.ui.util.rememberBlurBackdrop
+import com.vorthas.yusu.wallpaper.FolkWallpaperTokens
 import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,6 +97,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -94,6 +109,7 @@ import com.vorthas.yusu.R
 import com.vorthas.yusu.ui.LocalUiMode
 import com.vorthas.yusu.ui.UiMode
 import com.vorthas.yusu.ui.navigation3.LocalNavigator
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
@@ -161,33 +177,43 @@ internal fun TerminalScreenMiuix(
     isVisible: Boolean = true,
 ) {
     val wpTokens = LocalFolkWallpaperTokens.current
+    val enableBlur = LocalEnableBlur.current
+    val backdrop = rememberBlurBackdrop(enableBlur)
+    val blurActive = backdrop != null
+    val barColor = if (blurActive || wpTokens != null) Color.Transparent else MiuixTheme.colorScheme.surface
+    val actionTint = wpTokens?.chrome?.contentColor ?: MiuixTheme.colorScheme.onBackground
+
     MiuixScaffold(
         containerColor = if (wpTokens != null) Color.Transparent else MiuixTheme.colorScheme.surface,
         topBar = {
             // Same Miuix TopAppBar component other pages use, so title size/position match.
             WallpaperChromeZone(edge = ChromeEdge.Top) {
-                MiuixTopAppBar(
-                    color = if (wpTokens != null) Color.Transparent else MiuixTheme.colorScheme.surface,
-                    title = stringResource(R.string.terminal),
-                    actions = {
-                        IconButton(onClick = actions.onClear) {
-                            Icon(Icons.Filled.Delete, contentDescription = "清空", tint = MiuixTheme.colorScheme.onBackground)
-                        }
-                    },
-                )
+                BlurredBar(backdrop) {
+                    MiuixTopAppBar(
+                        color = barColor,
+                        title = stringResource(R.string.terminal),
+                        actions = {
+                            IconButton(onClick = actions.onClear) {
+                                Icon(Icons.Filled.Delete, contentDescription = "清空", tint = actionTint)
+                            }
+                        },
+                    )
+                }
             }
         },
         popupHost = {},
     ) { padding ->
-        TerminalContent(
-            state,
-            actions,
-            onResize,
-            Modifier
-                .padding(padding)
-                .padding(bottom = terminalBottomPadding(bottomPadding)),
-            isVisible,
-        )
+        Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
+            TerminalContent(
+                state,
+                actions,
+                onResize,
+                Modifier
+                    .padding(padding)
+                    .padding(bottom = terminalBottomPadding(bottomPadding)),
+                isVisible,
+            )
+        }
     }
 }
 
@@ -278,36 +304,25 @@ private fun TerminalContent(
         }
 
         val wpTokens = LocalFolkWallpaperTokens.current
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                state.sessions.forEach { id ->
-                    FilterChip(
-                        selected = id == state.activeSessionId,
-                        onClick = { actions.onSwitchSession(id) },
-                        label = { Text("会话 $id", fontSize = 11.sp) },
-                        colors = if (wpTokens != null) {
-                            FilterChipDefaults.filterChipColors(
-                                containerColor = wpTokens.chromeControlFill(MaterialTheme.colorScheme.surfaceContainer),
-                                selectedContainerColor = wpTokens.selection.fill,
-                                labelColor = toolTextColor(),
-                                selectedLabelColor = wpTokens.selection.contentColor,
-                            )
-                        } else {
-                            FilterChipDefaults.filterChipColors()
-                        },
-                        modifier = Modifier.padding(end = 4.dp),
-                    )
-                }
-                TextButton(onClick = actions.onNewSession, modifier = Modifier.height(32.dp)) {
-                    Text("+", fontSize = 15.sp)
-                }
+        val tabs = remember(state.sessionTabs, state.sessions) {
+            if (state.sessionTabs.isNotEmpty()) {
+                state.sessionTabs
+            } else {
+                state.sessions.map { id -> TerminalTabInfo(id = id) }
             }
+        }
+        val frameShape = RoundedCornerShape(14.dp)
+        val frameBorderColor = wpTokens?.group?.contentColor?.copy(alpha = 0.10f)
+            ?: toolTextColor().copy(alpha = 0.08f)
+        val terminalBg = if (wpTokens != null) {
+            Color(0xFF10151D).copy(
+                alpha = (0.50f + 0.40f * wpTokens.group.alpha).coerceIn(0.50f, 0.90f),
+            )
+        } else {
+            Color(0xFF121721)
+        }
+
+        Column(modifier = Modifier.fillMaxSize()) {
             // Invisible IME bridge: the terminal canvas itself handles taps, while this field
             // receives hardware/IME keystrokes. There is no separate visible input box.
             BasicTextField(
@@ -378,119 +393,311 @@ private fun TerminalContent(
                     onSearch = { enterDirect() },
                 ),
             )
-            val terminalBg = if (wpTokens != null) {
-                Color(0xFF0E1B2B).copy(
-                    alpha = (0.58f + 0.34f * wpTokens.group.alpha).coerceIn(0.58f, 0.92f),
-                )
-            } else {
-                Color(0xFF102238)
-            }
-            LazyColumn(
-                state = listState,
+
+            Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .then(
-                        if (wpTokens != null) {
-                            Modifier
-                                .padding(horizontal = 8.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .clip(frameShape)
+                    .border(BorderStroke(0.8.dp, frameBorderColor), frameShape),
+            ) {
+                BrowserTerminalTabBar(
+                    tabs = tabs,
+                    activeSessionId = state.activeSessionId,
+                    wpTokens = wpTokens,
+                    terminalBg = terminalBg,
+                    onSelectTab = actions.onSwitchSession,
+                    onCloseTab = { tab ->
+                        if (tab.finished) {
+                            actions.onCloseSession(tab.id)
                         } else {
-                            Modifier
-                        },
-                    )
-                    .onSizeChanged { outputHeightPx = it.height }
-                    .background(terminalBg)
-                    .pointerInput(Unit) {
-                        detectTapGestures { showIme() }
-                    }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-            ) {
-                itemsIndexed(state.frame.rows) { rowIndex, cells ->
-                    Text(
-                        text = renderCells(
-                            cells = cells,
-                            defaultFg = Color(0xFFDCEBFA),
-                            cursorCol = if (rowIndex == state.frame.cursorRow) state.frame.cursorCol else null,
-                            cursorOn = cursorOn,
-                        ),
-                        style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                        ),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 2.dp),
-            ) {
-                state.activeSessionId?.let { active ->
-                    TextButton(onClick = { confirmClose = active }, modifier = Modifier.height(34.dp)) {
-                        Text("×", fontSize = 14.sp)
+                            confirmClose = tab.id
+                        }
+                    },
+                    onNewTab = actions.onNewSession,
+                )
+
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .onSizeChanged { outputHeightPx = it.height }
+                        .background(terminalBg)
+                        .pointerInput(Unit) {
+                            detectTapGestures { showIme() }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                ) {
+                    itemsIndexed(state.frame.rows) { rowIndex, cells ->
+                        Text(
+                            text = renderCells(
+                                cells = cells,
+                                defaultFg = Color(0xFFDCEBFA),
+                                cursorCol = if (rowIndex == state.frame.cursorRow) state.frame.cursorCol else null,
+                                cursorOn = cursorOn,
+                            ),
+                            style = TextStyle(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
-                TextButton(
-                    onClick = showIme,
-                    modifier = Modifier.height(34.dp).padding(end = 2.dp),
-                ) { Text("键盘", fontSize = 12.sp) }
-                TextButton(
-                    onClick = { actions.onEnter(); setDraft("") },
-                    modifier = Modifier.height(34.dp).padding(end = 2.dp),
-                ) { Text(stringResource(R.string.term_enter), fontSize = 12.sp) }
-                TextButton(
-                    onClick = actions.onCopyOutput,
-                    modifier = Modifier.height(34.dp).padding(end = 2.dp),
-                ) { Text("复制", fontSize = 12.sp) }
-                TextButton(
-                    onClick = actions.onPaste,
-                    modifier = Modifier.height(34.dp).padding(end = 2.dp),
-                ) { Text("粘贴", fontSize = 12.sp) }
-                listOf(
-                    stringResource(R.string.term_ctrl_c) to "\u0003",
-                    "^D" to "\u0004",
-                    stringResource(R.string.term_esc) to "\u001B",
-                    stringResource(R.string.term_tab) to "\t",
-                    "Home" to "\u001B[H",
-                    "End" to "\u001B[F",
-                    "↑" to "\u001B[A",
-                    "↓" to "\u001B[B",
-                    "←" to "\u001B[D",
-                    "→" to "\u001B[C",
-                ).forEach { (label, sequence) ->
-                    TextButton(
-                        onClick = { actions.onControl(sequence) },
-                        modifier = Modifier.height(34.dp).padding(end = 2.dp),
-                    ) { Text(label, fontSize = 12.sp) }
-                }
             }
+
+            TerminalShortcutBar(
+                wpTokens = wpTokens,
+                onShowIme = showIme,
+                onEnter = { actions.onEnter(); setDraft("") },
+                onCopy = actions.onCopyOutput,
+                onPaste = actions.onPaste,
+                onControl = actions.onControl,
+            )
+
             confirmClose?.let { id ->
+                val dialogBg = wpTokens?.overlay?.fill
+                    ?: when (LocalUiMode.current) {
+                        UiMode.Miuix -> MiuixTheme.colorScheme.surfaceContainer
+                        UiMode.Material -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
+                val dialogText = wpTokens?.overlay?.contentColor ?: toolTextColor()
+                val dialogMuted = wpTokens?.overlay?.supportingColor ?: toolMutedColor()
                 AlertDialog(
                     onDismissRequest = { confirmClose = null },
-                    containerColor = if (LocalUiMode.current == UiMode.Miuix) Color(0xFF1C1C1E)
-                        else MaterialTheme.colorScheme.surface,
-                    titleContentColor = toolTextColor(),
-                    textContentColor = toolTextColor(),
+                    containerColor = dialogBg,
+                    titleContentColor = dialogText,
+                    textContentColor = dialogMuted,
                     title = { Text("关闭会话") },
-                    text = { Text("将终止此会话及其子进程。") },
+                    text = { Text("将终止「会话 $id」及其正在运行的子进程。") },
                     confirmButton = {
                         TextButton(onClick = {
                             actions.onCloseSession(id)
                             confirmClose = null
-                        }) { Text("关闭") }
+                        }) { Text("关闭", color = toolAccentColor()) }
                     },
                     dismissButton = {
-                        TextButton(onClick = { confirmClose = null }) { Text("取消") }
+                        TextButton(onClick = { confirmClose = null }) { Text("取消", color = dialogMuted) }
                     },
                 )
             }
         }
     }
+}
+
+@Composable
+private fun BrowserTerminalTabBar(
+    tabs: List<TerminalTabInfo>,
+    activeSessionId: Long?,
+    wpTokens: FolkWallpaperTokens?,
+    terminalBg: Color,
+    onSelectTab: (Long) -> Unit,
+    onCloseTab: (TerminalTabInfo) -> Unit,
+    onNewTab: () -> Unit,
+) {
+    val uiMode = LocalUiMode.current
+    val stripBg = wpTokens?.group?.fill
+        ?: when (uiMode) {
+            UiMode.Miuix -> MiuixTheme.colorScheme.surfaceContainer
+            UiMode.Material -> MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+    val activeTabBg = wpTokens?.selection?.fill ?: terminalBg
+    val activeTextColor = wpTokens?.selection?.contentColor ?: Color(0xFFEAF2FC)
+    val activeIconColor = if (wpTokens != null) activeTextColor else Color(0xFF64B5F6)
+    val inactiveTextColor = wpTokens?.group?.supportingColor ?: toolMutedColor()
+    val dividerColor = (wpTokens?.group?.contentColor ?: toolTextColor()).copy(alpha = 0.14f)
+    val tabShape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .background(stripBg)
+            .padding(start = 6.dp, end = 6.dp, top = 5.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .fillMaxHeight()
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            tabs.forEachIndexed { index, tab ->
+                val isActive = tab.id == activeSessionId
+                val nextIsActive = tabs.getOrNull(index + 1)?.id == activeSessionId
+
+                Row(
+                    modifier = Modifier
+                        .widthIn(min = 104.dp, max = 168.dp)
+                        .fillMaxHeight()
+                        .clip(tabShape)
+                        .background(if (isActive) activeTabBg else Color.Transparent)
+                        .clickable { onSelectTab(tab.id) }
+                        .padding(start = 10.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Terminal,
+                        contentDescription = null,
+                        tint = when {
+                            tab.finished -> (if (isActive) activeTextColor else inactiveTextColor).copy(alpha = 0.48f)
+                            isActive -> activeIconColor
+                            else -> inactiveTextColor
+                        },
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (tab.finished) "会话 ${tab.id} · 结束" else "会话 ${tab.id}",
+                        color = if (isActive) activeTextColor else inactiveTextColor,
+                        fontSize = 12.sp,
+                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isActive) activeTextColor.copy(alpha = 0.12f)
+                                else Color.Transparent
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onCloseTab(tab) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "关闭会话 ${tab.id}",
+                            tint = (if (isActive) activeTextColor else inactiveTextColor).copy(
+                                alpha = if (isActive) 0.9f else 0.72f
+                            ),
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+
+                // Browser-style subtle separator only between two unselected tabs
+                if (!isActive && !nextIsActive && index < tabs.lastIndex) {
+                    Box(
+                        modifier = Modifier
+                            .padding(bottom = 8.dp)
+                            .width(1.dp)
+                            .height(15.dp)
+                            .background(dividerColor),
+                    )
+                } else if (index < tabs.lastIndex) {
+                    Spacer(modifier = Modifier.width(2.dp))
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.width(4.dp))
+        Box(
+            modifier = Modifier
+                .padding(bottom = 3.dp)
+                .size(28.dp)
+                .clip(CircleShape)
+                .background((wpTokens?.group?.contentColor ?: toolTextColor()).copy(alpha = 0.08f))
+                .clickable { onNewTab() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = "新建会话",
+                tint = wpTokens?.group?.contentColor ?: toolTextColor(),
+                modifier = Modifier.size(17.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TerminalShortcutBar(
+    wpTokens: FolkWallpaperTokens?,
+    onShowIme: () -> Unit,
+    onEnter: () -> Unit,
+    onCopy: () -> Unit,
+    onPaste: () -> Unit,
+    onControl: (String) -> Unit,
+) {
+    val uiMode = LocalUiMode.current
+    val keyBg = wpTokens?.group?.fill
+        ?: when (uiMode) {
+            UiMode.Miuix -> MiuixTheme.colorScheme.surfaceContainer
+            UiMode.Material -> MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+    val keyFg = wpTokens?.group?.contentColor ?: toolTextColor()
+    val enterLabel = stringResource(R.string.term_enter)
+    val ctrlCLabel = stringResource(R.string.term_ctrl_c)
+    val escLabel = stringResource(R.string.term_esc)
+    val tabLabel = stringResource(R.string.term_tab)
+
+    val shortcuts = listOf<Pair<String, () -> Unit>>(
+        "键盘" to onShowIme,
+        enterLabel to onEnter,
+        "复制" to onCopy,
+        "粘贴" to onPaste,
+        ctrlCLabel to { onControl("\u0003") },
+        "^D" to { onControl("\u0004") },
+        escLabel to { onControl("\u001B") },
+        tabLabel to { onControl("\t") },
+        "Home" to { onControl("\u001B[H") },
+        "End" to { onControl("\u001B[F") },
+        "↑" to { onControl("\u001B[A") },
+        "↓" to { onControl("\u001B[B") },
+        "←" to { onControl("\u001B[D") },
+        "→" to { onControl("\u001B[C") },
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        shortcuts.forEach { (label, action) ->
+            Surface(
+                onClick = action,
+                shape = RoundedCornerShape(8.dp),
+                color = keyBg,
+                contentColor = keyFg,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .height(30.dp)
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        color = keyFg,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun toolAccentColor(): Color = when (LocalUiMode.current) {
+    UiMode.Miuix -> MiuixTheme.colorScheme.primary
+    UiMode.Material -> MaterialTheme.colorScheme.primary
 }
 
 @Composable

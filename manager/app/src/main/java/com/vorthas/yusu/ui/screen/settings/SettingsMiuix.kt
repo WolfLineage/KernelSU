@@ -30,14 +30,11 @@ import androidx.compose.material.icons.rounded.LayersClear
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Storefront
-import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,8 +51,6 @@ import com.vorthas.yusu.ui.component.KsuIsValid
 import com.vorthas.yusu.ui.component.material.ChromeEdge
 import com.vorthas.yusu.ui.component.material.WallpaperChromeZone
 import com.vorthas.yusu.ui.component.uninstalldialog.UninstallDialog
-import com.vorthas.yusu.ui.navigation3.LocalNavigator
-import com.vorthas.yusu.ui.navigation3.Route
 import com.vorthas.yusu.ui.theme.LocalEnableBlur
 import com.vorthas.yusu.ui.util.BlurredBar
 import com.vorthas.yusu.ui.util.rememberBlurBackdrop
@@ -85,7 +80,6 @@ fun SettingPagerMiuix(
     actions: SettingsScreenActions,
     bottomInnerPadding: Dp,
 ) {
-    val navigator = LocalNavigator.current
     val scrollBehavior = MiuixScrollBehavior()
     val enableBlur = LocalEnableBlur.current
     val backdrop = rememberBlurBackdrop(enableBlur)
@@ -227,47 +221,6 @@ fun SettingPagerMiuix(
                                 )
                             },
                             onClick = actions.onOpenTheme
-                        )
-                        val wallpaperTitle = stringResource(id = R.string.wallpaper_title)
-                        ArrowPreference(
-                            title = wallpaperTitle,
-                            summary = stringResource(id = R.string.settings_wallpaper_summary),
-                            startAction = {
-                                Icon(
-                                    Icons.Rounded.Wallpaper,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                    contentDescription = wallpaperTitle,
-                                    tint = colorScheme.onBackground
-                                )
-                            },
-                            onClick = { navigator.push(Route.Wallpaper) }
-                        )
-                        val themeStoreTitle = stringResource(id = R.string.theme_store_title)
-                        ArrowPreference(
-                            title = themeStoreTitle,
-                            summary = stringResource(id = R.string.theme_store_subtitle),
-                            startAction = {
-                                Icon(
-                                    Icons.Rounded.Storefront,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                    contentDescription = themeStoreTitle,
-                                    tint = colorScheme.onBackground
-                                )
-                            },
-                            onClick = { navigator.push(Route.ThemeStore) }
-                        )
-                        val myThemesTitle = stringResource(id = R.string.my_themes_title)
-                        ArrowPreference(
-                            title = myThemesTitle,
-                            startAction = {
-                                Icon(
-                                    Icons.Rounded.Style,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                    contentDescription = myThemesTitle,
-                                    tint = colorScheme.onBackground
-                                )
-                            },
-                            onClick = { navigator.push(Route.MyThemes) }
                         )
                     }
 

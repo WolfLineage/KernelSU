@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -68,8 +69,8 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.vorthas.yusu.ui.component.SearchStatus
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.Search
@@ -135,13 +136,17 @@ fun SearchStatus.SearchPager(
         animationSpec = tween(200, easing = FastOutSlowInEasing),
         label = "SearchPagerSurfaceAlpha"
     )
-    val surfaceColor = colorScheme.surface
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val surfaceColor = wpTokens?.let {
+        it.overlay.tint.copy(alpha = (0.72f + 0.24f * it.group.alpha).coerceIn(0.72f, 0.96f))
+    } ?: colorScheme.surface
+    val headerBgColor = if (wpTokens != null) Color.Transparent else colorScheme.surface
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .zIndex(5f)
-            .drawBehind { drawRect(surfaceColor.copy(alpha = surfaceAlpha)) }
+            .drawBehind { drawRect(surfaceColor.copy(alpha = surfaceColor.alpha * surfaceAlpha)) }
             .semantics { onClick { false } }
             .then(
                 if (!searchStatus.isCollapsed()) {
@@ -161,7 +166,7 @@ fun SearchStatus.SearchPager(
                 .fillMaxWidth()
                 .padding(top = topPadding)
                 .then(
-                    if (!searchStatus.isCollapsed()) Modifier.background(colorScheme.surface)
+                    if (!searchStatus.isCollapsed()) Modifier.background(headerBgColor)
                     else Modifier
                 ),
             horizontalArrangement = Arrangement.Start,
@@ -171,7 +176,7 @@ fun SearchStatus.SearchPager(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .background(colorScheme.surface)
+                        .background(headerBgColor)
                 ) {
                     expandBar(searchStatus, onSearchStatusChange, searchBarTopPadding)
                 }
@@ -250,6 +255,11 @@ fun SearchBar(
         }
     }
 
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val pillColor = wpTokens?.group?.fill ?: colorScheme.surfaceContainerHigh
+    val contentColor = wpTokens?.group?.contentColor ?: colorScheme.onSurface
+    val iconColor = wpTokens?.group?.supportingColor ?: colorScheme.onSurfaceContainerHigh
+
     BasicTextField(
         value = textFieldValue,
         onValueChange = {
@@ -260,7 +270,7 @@ fun SearchBar(
         textStyle = TextStyle(
             fontWeight = FontWeight.Medium,
             fontSize = 17.sp,
-            color = colorScheme.onSurface
+            color = contentColor
         ),
         cursorBrush = SolidColor(colorScheme.primary),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -269,7 +279,7 @@ fun SearchBar(
             .padding(horizontal = 12.dp)
             .padding(top = searchBarTopPadding, bottom = 6.dp)
             .heightIn(min = 45.dp)
-            .background(colorScheme.surfaceContainerHigh, CircleShape)
+            .background(pillColor, CircleShape)
             .focusRequester(focusRequester),
         decorationBox = { innerTextField ->
             Row(
@@ -282,7 +292,7 @@ fun SearchBar(
                     modifier = Modifier
                         .size(44.dp)
                         .padding(start = 16.dp, end = 8.dp),
-                    tint = colorScheme.onSurfaceContainerHigh,
+                    tint = iconColor,
                 )
                 Box(modifier = Modifier.weight(1f)) {
                     innerTextField()
@@ -294,7 +304,7 @@ fun SearchBar(
                 ) {
                     Icon(
                         imageVector = MiuixIcons.Basic.SearchCleanup,
-                        tint = colorScheme.onSurface,
+                        tint = contentColor,
                         contentDescription = "Clean",
                         modifier = Modifier
                             .size(44.dp)
@@ -324,27 +334,35 @@ fun SearchBarFake(
     label: String,
     searchBarTopPadding: Dp = 12.dp,
 ) {
-    InputField(
-        query = "",
-        onQueryChange = { },
-        label = label,
-        leadingIcon = {
-            Icon(
-                imageVector = MiuixIcons.Basic.Search,
-                contentDescription = "Clean",
-                modifier = Modifier
-                    .size(44.dp)
-                    .padding(start = 16.dp, end = 8.dp),
-                tint = colorScheme.onSurfaceContainerHigh,
-            )
-        },
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val pillColor = wpTokens?.group?.fill ?: colorScheme.surfaceContainerHigh
+    val hintColor = wpTokens?.group?.supportingColor ?: colorScheme.onSurfaceContainerHigh
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
-            .padding(top = searchBarTopPadding, bottom = 6.dp),
-        onSearch = { },
-        enabled = false,
-        expanded = false,
-        onExpandedChange = { }
-    )
+            .padding(top = searchBarTopPadding, bottom = 6.dp)
+            .heightIn(min = 45.dp)
+            .background(pillColor, CircleShape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = MiuixIcons.Basic.Search,
+            contentDescription = label,
+            modifier = Modifier
+                .size(44.dp)
+                .padding(start = 16.dp, end = 8.dp),
+            tint = hintColor,
+        )
+        if (label.isNotEmpty()) {
+            Text(
+                text = label,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Medium,
+                color = hintColor,
+                maxLines = 1,
+            )
+        }
+    }
 }

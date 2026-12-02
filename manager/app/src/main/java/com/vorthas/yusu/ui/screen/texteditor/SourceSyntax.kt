@@ -2,35 +2,91 @@ package com.vorthas.yusu.ui.screen.texteditor
 
 /**
  * Language-aware token source shared by the native editor and the chunked viewer.
- * MT-style colouring is kept intentionally lightweight: keywords, strings, variables,
- * comments and numbers are enough to read source files without a full parser.
+ * Colour palettes and font styles match MT Manager 2's built-in MTSX editor themes
+ * (both Light and Dark modes).
  */
 object SourceSyntax {
     enum class Lang { SHELL, C_LIKE, XML, PLAIN }
 
-    private const val DEFAULT_TEXT = 0xFFC8C8C8.toInt()
-
-    private val colors = mapOf(
-        ShellToken.KEY to 0xFF79B8FF.toInt(),
-        ShellToken.TAG to 0xFFE8C07D.toInt(),
-        ShellToken.VALUE to 0xFF98C379.toInt(),
-        ShellToken.ASSIGN to DEFAULT_TEXT,
-        ShellToken.COMMENT to 0xFF7A7A7A.toInt(),
-        ShellToken.TIMESTAMP to 0xFF7A7A7A.toInt(),
-        ShellToken.ERROR to 0xFFFF8A80.toInt(),
-        ShellToken.WARNING to 0xFFFFD180.toInt(),
+    data class TokenStyle(
+        val color: Int,
+        val bold: Boolean = false,
+        val italic: Boolean = false,
     )
 
-    fun color(kind: ShellToken): Int = colors[kind] ?: DEFAULT_TEXT
+    const val DEFAULT_TEXT_DARK = 0xFFD4D4D4.toInt()
+    const val DEFAULT_TEXT_LIGHT = 0xFF1F2328.toInt()
 
-    fun langFor(path: String): Lang {
+    /** MT2 built-in Dark (Darcula-derived) MTSX style table. */
+    private val darkStyles = mapOf(
+        ShellToken.KEY to TokenStyle(0xFFCC7832.toInt(), bold = true),
+        ShellToken.BUILTIN to TokenStyle(0xFF4AA9CD.toInt()),
+        ShellToken.FUNCTION to TokenStyle(0xFFFFC66D.toInt(), bold = true),
+        ShellToken.TAG to TokenStyle(0xFF9876AA.toInt()),
+        ShellToken.ASSIGN to TokenStyle(0xFF9876AA.toInt()),
+        ShellToken.VALUE to TokenStyle(0xFF6A8759.toInt()),
+        ShellToken.ESCAPE to TokenStyle(0xFFCC7832.toInt()),
+        ShellToken.NUMBER to TokenStyle(0xFF6897BB.toInt()),
+        ShellToken.OPTION to TokenStyle(0xFF7FB4CA.toInt()),
+        ShellToken.OPERATOR to TokenStyle(0xFF89DDFF.toInt()),
+        ShellToken.COMMENT to TokenStyle(0xFF808080.toInt(), italic = true),
+        ShellToken.TIMESTAMP to TokenStyle(0xFFBBB529.toInt(), italic = true),
+        ShellToken.ERROR to TokenStyle(0xFFFF8A80.toInt()),
+        ShellToken.WARNING to TokenStyle(0xFFFFD180.toInt()),
+    )
+
+    /** MT2 built-in Light MTSX style table. */
+    private val lightStyles = mapOf(
+        ShellToken.KEY to TokenStyle(0xFF0033B3.toInt(), bold = true),
+        ShellToken.BUILTIN to TokenStyle(0xFF00627A.toInt()),
+        ShellToken.FUNCTION to TokenStyle(0xFF7A5E25.toInt(), bold = true),
+        ShellToken.TAG to TokenStyle(0xFF871094.toInt()),
+        ShellToken.ASSIGN to TokenStyle(0xFF871094.toInt()),
+        ShellToken.VALUE to TokenStyle(0xFF067D17.toInt()),
+        ShellToken.ESCAPE to TokenStyle(0xFF0037A6.toInt()),
+        ShellToken.NUMBER to TokenStyle(0xFF1750EB.toInt()),
+        ShellToken.OPTION to TokenStyle(0xFF00627A.toInt()),
+        ShellToken.OPERATOR to TokenStyle(0xFF005AD9.toInt()),
+        ShellToken.COMMENT to TokenStyle(0xFF8C8C8C.toInt(), italic = true),
+        ShellToken.TIMESTAMP to TokenStyle(0xFF808000.toInt(), italic = true),
+        ShellToken.ERROR to TokenStyle(0xFFD32F2F.toInt()),
+        ShellToken.WARNING to TokenStyle(0xFFEF6C00.toInt()),
+    )
+
+    fun style(kind: ShellToken, isDark: Boolean = true): TokenStyle {
+        val table = if (isDark) darkStyles else lightStyles
+        val fallback = if (isDark) DEFAULT_TEXT_DARK else DEFAULT_TEXT_LIGHT
+        return table[kind] ?: TokenStyle(fallback)
+    }
+
+    fun color(kind: ShellToken, isDark: Boolean = true): Int = style(kind, isDark).color
+
+    private val shellExactNames = setOf(
+        "bashrc", ".bashrc", "bash_profile", ".bash_profile", "profile", ".profile",
+        "zshrc", ".zshrc", "mkshrc", ".mkshrc",
+    )
+
+    fun langFor(path: String, sample: String = ""): Lang {
         val name = path.substringAfterLast('/').lowercase()
-        if (listOf("sh", "bash", "zsh", "ksh", "fish").any { name.endsWith(".$it") }) return Lang.SHELL
-        if (listOf("xml", "xsd", "xsl", "svg", "axml").any { name.endsWith(".$it") }) return Lang.XML
+        if (name in shellExactNames ||
+            listOf("sh", "bash", "zsh", "ksh", "fish", "rc").any { name.endsWith(".$it") }
+        ) {
+            return Lang.SHELL
+        }
+        if (listOf("xml", "xsd", "xsl", "svg", "axml", "mtsx").any { name.endsWith(".$it") }) return Lang.XML
         if (listOf(
                 "c", "cc", "cpp", "cxx", "h", "hpp", "hh", "java", "kt", "kts", "js", "jsx",
-                "ts", "tsx", "go", "rs", "cs", "php", "swift", "m", "mm",
-            ).any { name.endsWith(".$it") }) return Lang.C_LIKE
+                "ts", "tsx", "go", "rs", "cs", "php", "swift", "m", "mm", "json", "prop",
+            ).any { name.endsWith(".$it") }
+        ) {
+            return Lang.C_LIKE
+        }
+        if (sample.startsWith("#!")) {
+            val firstLine = sample.lineSequence().firstOrNull()?.lowercase().orEmpty()
+            if ("sh" in firstLine || "bash" in firstLine || "zsh" in firstLine || "ash" in firstLine) {
+                return Lang.SHELL
+            }
+        }
         return Lang.PLAIN
     }
 

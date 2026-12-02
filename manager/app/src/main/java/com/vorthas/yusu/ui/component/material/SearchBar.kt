@@ -206,7 +206,7 @@ fun SearchAppBar(
                 state = searchBarState,
                 inputField = inputField,
                 colors = SearchBarDefaults.colors(
-                    containerColor = wallpaperTokens?.chromeControlFill(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    containerColor = wallpaperTokens?.group?.fill
                         ?: MaterialTheme.colorScheme.surfaceContainerHighest,
                 ),
             )

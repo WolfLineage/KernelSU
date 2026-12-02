@@ -12,16 +12,36 @@ extra["androidBuildToolsVersion"] = "37.0.0"
 extra["androidCompileNdkVersion"] = libs.versions.ndk.get()
 extra["androidSourceCompatibility"] = JavaVersion.VERSION_21
 extra["androidTargetCompatibility"] = JavaVersion.VERSION_21
+// Semantic base version for the current development cycle; bump according to actual
+// scope of changes (e.g. patch 3.5.4, minor 3.6.0) rather than rigid multiples of 100.
+val managerBaseVersionName = "3.5.4"
+
 extra["managerVersionCode"] = getVersionCode()
 extra["managerVersionName"] = getVersionName()
 
-// Fixed semantic version for 3.5.3 (35300). Two reasons for a fixed code:
-// 1) It must never be derived from the git commit count, which drifts with every
-//    unrelated commit and makes version comparisons unreliable.
-// 2) It must stay ABOVE the historical 30000 + commit-count train, whose last
-//    released value was 32760. A lower code (e.g. the previous 30400) makes the
-//    system treat an update as a downgrade and blocks installation.
-// Keep this in sync with kernel/Kbuild and userspace/ksud/build.rs.
-fun getVersionCode(): Int = 35300
+// Dynamic monotonic versionCode: 32500 + git commit count (e.g. 32500 + 2852 = 35352).
+// Stays strictly above the previous 35300 release while incrementing automatically with
+// every commit instead of using rigid multiples of 100.
+fun gitOutput(vararg args: String): String? = runCatching {
+    val repoRoot = rootDir.parentFile ?: rootDir
+    val proc = ProcessBuilder(listOf("git") + args)
+        .directory(repoRoot)
+        .redirectErrorStream(true)
+        .start()
+    val out = proc.inputStream.bufferedReader().use { it.readText().trim() }
+    if (proc.waitFor() == 0 && out.isNotEmpty()) out else null
+}.getOrNull()
 
-fun getVersionName(): String = "3.5.3"
+fun getVersionCode(): Int {
+    val count = gitOutput("rev-list", "--count", "HEAD")?.toIntOrNull()
+    return if (count != null) 32500 + count else 35352
+}
+
+fun getVersionName(): String {
+    val exactTag = gitOutput("describe", "--tags", "--exact-match", "HEAD")
+    if (exactTag != null) {
+        return exactTag.removePrefix("v")
+    }
+    val shortSha = gitOutput("rev-parse", "--short=8", "HEAD")
+    return if (shortSha != null) "$managerBaseVersionName-g$shortSha" else managerBaseVersionName
+}

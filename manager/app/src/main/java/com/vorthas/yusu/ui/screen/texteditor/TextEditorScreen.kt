@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -167,19 +168,22 @@ private fun EditableText(
     actions: TextEditorActions,
     onEditorReady: (SyntaxEditText) -> Unit = {},
 ) {
+    val isDark = editorBackground().luminance() < 0.5f
     // One editor for every editable text file: the line-numbered native view. The
     // former OutlinedTextField branch had no gutter, no pinch zoom and wrapped long
     // lines, so the two implementations never behaved the same way.
     AndroidView(
-        modifier = Modifier.fillMaxSize().padding(8.dp),
-            factory = { context ->
+        modifier = Modifier.fillMaxSize().padding(vertical = 4.dp),
+        factory = { context ->
             SyntaxEditText(context).apply {
+                setDarkMode(isDark)
                 setLanguage(state.path)
                 onDocumentChange = { actions.onContentChange(it) }
                 onEditorReady(this)
             }
         },
         update = { view ->
+            view.setDarkMode(isDark)
             view.setLanguage(state.path)
             view.setDocument(state.content)
             view.isEnabled = !state.readOnly

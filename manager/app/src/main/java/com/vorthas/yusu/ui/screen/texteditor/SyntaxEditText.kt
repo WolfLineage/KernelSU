@@ -7,8 +7,10 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputType
+import android.text.TextPaint
 import android.text.TextWatcher
-import android.text.style.ForegroundColorSpan
+import android.text.style.CharacterStyle
+import android.text.style.UpdateAppearance
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -36,17 +38,42 @@ class SyntaxEditText(context: Context) : EditText(context) {
     private var highlightJob: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private class Span(color: Int) : ForegroundColorSpan(color)
+    private class MtSyntaxSpan(
+        private val color: Int,
+        private val bold: Boolean,
+        private val italic: Boolean,
+    ) : CharacterStyle(), UpdateAppearance {
+        override fun updateDrawState(tp: TextPaint) {
+            tp.color = color
+            if (bold) tp.isFakeBoldText = true
+            if (italic) tp.textSkewX = -0.18f
+        }
+    }
 
-    /** MT-style line-number gutter drawn directly on the canvas so it tracks scrolling. */
+    /** MT2-style line-number gutter, divider, and active-line highlight drawn on canvas. */
     private val gutterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.MONOSPACE
-        color = Color.parseColor("#6E7681")
+        color = Color.parseColor("#606366")
         textSize = 26f
+    }
+    private val activeGutterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE
+        color = Color.parseColor("#A9B7C6")
+        isFakeBoldText = true
+        textSize = 26f
+    }
+    private val gutterDividerPaint = Paint().apply {
+        color = Color.parseColor("#2B2D30")
+        strokeWidth = resources.displayMetrics.density
+    }
+    private val activeLinePaint = Paint().apply {
+        color = Color.parseColor("#14FFFFFF")
     }
     private var gutterWidth = 0
     private var textSizeSp = 13f
     private var pinchActive = false
+    private var isDarkTheme = true
+    private var currentPath = ""
     private var language = SourceSyntax.Lang.PLAIN
     private var logicalStarts = intArrayOf(0)
 
@@ -70,7 +97,9 @@ class SyntaxEditText(context: Context) : EditText(context) {
             if (kotlin.math.abs(next - textSizeSp) < 0.01f) return true
             textSizeSp = next
             setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
-            gutterPaint.textSize = textSizeSp * 0.72f * resources.displayMetrics.scaledDensity
+            val gutterTextSize = textSizeSp * 0.76f * resources.displayMetrics.scaledDensity
+            gutterPaint.textSize = gutterTextSize
+            activeGutterPaint.textSize = gutterTextSize
             updateGutter()
             return true
         }
@@ -80,7 +109,7 @@ class SyntaxEditText(context: Context) : EditText(context) {
         typeface = Typeface.MONOSPACE
         gravity = Gravity.TOP or Gravity.START
         setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
-        setTextColor(Color.parseColor("#C8C8C8"))
+        setTextColor(SourceSyntax.DEFAULT_TEXT_DARK)
         setBackgroundColor(Color.TRANSPARENT)
         inputType = InputType.TYPE_CLASS_TEXT or
             InputType.TYPE_TEXT_FLAG_MULTI_LINE or
@@ -91,16 +120,20 @@ class SyntaxEditText(context: Context) : EditText(context) {
         isVerticalScrollBarEnabled = true
         isHorizontalScrollBarEnabled = false
         setPadding(12, 8, 12, 24)
-        gutterPaint.textSize = textSizeSp * 0.72f * resources.displayMetrics.scaledDensity
+        val gutterTextSize = textSizeSp * 0.76f * resources.displayMetrics.scaledDensity
+        gutterPaint.textSize = gutterTextSize
+        activeGutterPaint.textSize = gutterTextSize
         post { updateGutter() }
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 if (mutating) return
-                updateLogicalStarts(s.toString())
+                val content = s.toString()
+                updateLogicalStarts(content)
+                refreshDetectedLanguage(content)
                 scheduleHighlight()
-                onDocumentChange?.invoke(s.toString())
+                onDocumentChange?.invoke(content)
             }
         })
         scheduleHighlight()
@@ -128,11 +161,31 @@ class SyntaxEditText(context: Context) : EditText(context) {
         setSelection((minOf(start, end) + value.length).coerceAtMost(text?.length ?: 0))
     }
 
-    fun setLanguage(path: String) {
-        val next = SourceSyntax.langFor(path)
-        if (next == language) return
-        language = next
+    fun setDarkMode(dark: Boolean) {
+        if (isDarkTheme == dark) return
+        isDarkTheme = dark
+        setTextColor(if (dark) SourceSyntax.DEFAULT_TEXT_DARK else SourceSyntax.DEFAULT_TEXT_LIGHT)
+        gutterPaint.color = Color.parseColor(if (dark) "#606366" else "#999999")
+        activeGutterPaint.color = Color.parseColor(if (dark) "#A9B7C6" else "#24292F")
+        gutterDividerPaint.color = Color.parseColor(if (dark) "#2B2D30" else "#E5E7EB")
+        activeLinePaint.color = Color.parseColor(if (dark) "#14FFFFFF" else "#0A000000")
         scheduleHighlight()
+        invalidate()
+    }
+
+    private fun refreshDetectedLanguage(sample: String = text?.toString().orEmpty()) {
+        val next = SourceSyntax.langFor(currentPath, sample)
+        if (next != language) {
+            language = next
+        }
+    }
+
+    fun setLanguage(path: String) {
+        if (path == currentPath) return
+        currentPath = path
+        val prev = language
+        refreshDetectedLanguage()
+        if (language != prev) scheduleHighlight()
     }
 
     fun setDocument(value: String) {
@@ -143,6 +196,8 @@ class SyntaxEditText(context: Context) : EditText(context) {
         setSelection(position)
         mutating = false
         updateLogicalStarts(value)
+        refreshDetectedLanguage(value)
+        updateGutter()
         scheduleHighlight()
     }
 
@@ -168,17 +223,23 @@ class SyntaxEditText(context: Context) : EditText(context) {
         highlightJob?.cancel()
         val value = text?.toString().orEmpty()
         val syntax = language
+        val dark = isDarkTheme
         highlightJob = scope.launch {
-            delay(90)
+            delay(60)
             val tokens = SourceSyntax.tokenize(value, syntax)
             withContext(Dispatchers.Main) {
-                if (text?.toString() != value || language != syntax) return@withContext
+                if (text?.toString() != value || language != syntax || isDarkTheme != dark) return@withContext
                 val editable = text ?: return@withContext
-                editable.getSpans(0, editable.length, Span::class.java).forEach { editable.removeSpan(it) }
+                editable.getSpans(0, editable.length, MtSyntaxSpan::class.java).forEach { editable.removeSpan(it) }
                 tokens.forEach { token ->
-                    val color = SourceSyntax.color(token.kind)
+                    val tokenStyle = SourceSyntax.style(token.kind, dark)
                     if (token.start < token.end && token.end <= editable.length) {
-                        editable.setSpan(Span(color), token.start, token.end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        editable.setSpan(
+                            MtSyntaxSpan(tokenStyle.color, tokenStyle.bold, tokenStyle.italic),
+                            token.start,
+                            token.end,
+                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                        )
                     }
                 }
             }
@@ -186,7 +247,10 @@ class SyntaxEditText(context: Context) : EditText(context) {
     }
 
     private fun updateGutter() {
-        val width = (gutterPaint.measureText("9999") + 24f).toInt()
+        val digits = maxOf(3, logicalStarts.size.toString().length)
+        val sample = "9".repeat(digits)
+        val density = resources.displayMetrics.density
+        val width = (gutterPaint.measureText(sample) + 22f * density).toInt()
         if (width != gutterWidth) {
             gutterWidth = width
             setPadding(width, paddingTop, paddingRight, paddingBottom)
@@ -248,21 +312,43 @@ class SyntaxEditText(context: Context) : EditText(context) {
         postOnAnimation(flingTick)
     }
 
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        super.onSelectionChanged(selStart, selEnd)
+        invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         val layout = layout
+        val density = resources.displayMetrics.density
         if (layout != null && layout.lineCount > 0) {
+            val activeLogical = if (isFocused && selectionStart >= 0) {
+                logicalLineFor(selectionStart.coerceAtMost(text?.length ?: 0))
+            } else {
+                -1
+            }
+            val dividerX = scrollX + gutterWidth - 8f * density
+            canvas.drawLine(dividerX, scrollY.toFloat(), dividerX, (scrollY + height).toFloat(), gutterDividerPaint)
+
             val top = (scrollY - totalPaddingTop).coerceAtLeast(0)
             val first = layout.getLineForVertical(top).coerceAtLeast(0)
             val last = layout.getLineForVertical(scrollY + height).coerceAtMost(layout.lineCount - 1)
             if (first <= last) {
                 for (line in first..last) {
-                    val baseline = layout.getLineBaseline(line) + totalPaddingTop
                     val rowStart = layout.getLineStart(line)
                     val logical = logicalLineFor(rowStart)
+                    if (logical == activeLogical && selectionStart == selectionEnd) {
+                        val lineTop = (layout.getLineTop(line) + totalPaddingTop).toFloat()
+                        val lineBottom = (layout.getLineBottom(line) + totalPaddingTop).toFloat()
+                        canvas.drawRect(dividerX, lineTop, (scrollX + width).toFloat(), lineBottom, activeLinePaint)
+                    }
                     // Only the first visual row of a logical line gets a number; wrapped
-                    // continuation rows stay blank just like MT Manager.
+                    // continuation rows stay blank just like MT2 Manager.
                     if (logicalStarts[logical] == rowStart) {
-                        canvas.drawText((logical + 1).toString(), scrollX + 8f, baseline.toFloat(), gutterPaint)
+                        val baseline = (layout.getLineBaseline(line) + totalPaddingTop).toFloat()
+                        val numStr = (logical + 1).toString()
+                        val paint = if (logical == activeLogical) activeGutterPaint else gutterPaint
+                        val numX = dividerX - 6f * density - paint.measureText(numStr)
+                        canvas.drawText(numStr, numX.coerceAtLeast(scrollX + 4f * density), baseline, paint)
                     }
                 }
             }

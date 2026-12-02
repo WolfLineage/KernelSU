@@ -9,6 +9,7 @@ import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.vorthas.yusu.wallpaper.LocalFolkWallpaperTokens
 
 @Composable
 fun ExpressiveToggleButton(
@@ -33,10 +34,10 @@ fun ExpressiveToggleButton(
 
 @Composable
 fun expressiveToggleButtonColors(
-    checkedContainerColor: Color = MaterialTheme.colorScheme.primary,
-    checkedContentColor: Color = MaterialTheme.colorScheme.onPrimary,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
-    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    checkedContainerColor: Color = LocalFolkWallpaperTokens.current?.selection?.fill ?: MaterialTheme.colorScheme.primary,
+    checkedContentColor: Color = LocalFolkWallpaperTokens.current?.selection?.contentColor ?: MaterialTheme.colorScheme.onPrimary,
+    containerColor: Color = LocalFolkWallpaperTokens.current?.group?.fill ?: MaterialTheme.colorScheme.surfaceContainerHighest,
+    contentColor: Color = LocalFolkWallpaperTokens.current?.group?.contentColor ?: MaterialTheme.colorScheme.onSurface,
 ): ToggleButtonColors = ToggleButtonDefaults.colors(
     checkedContainerColor = checkedContainerColor,
     checkedContentColor = checkedContentColor,

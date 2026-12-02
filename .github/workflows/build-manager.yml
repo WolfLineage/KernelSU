@@ -40,6 +40,71 @@ on:
   workflow_call:
 
 jobs:
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      need_kernel: ${{ steps.diff.outputs.need_kernel }}
+      need_userspace: ${{ steps.diff.outputs.need_userspace }}
+      apk_tag: ${{ steps.diff.outputs.apk_tag }}
+      kernel_tag: ${{ steps.diff.outputs.kernel_tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Detect kernel and userspace changes against latest release
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "need_kernel=true" >> "$GITHUB_OUTPUT"
+            echo "need_userspace=true" >> "$GITHUB_OUTPUT"
+            echo "apk_tag=" >> "$GITHUB_OUTPUT"
+            echo "kernel_tag=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          RELEASES_JSON="$(gh api "repos/${{ github.repository }}/releases?per_page=15" 2>/dev/null || echo '[]')"
+          APK_TAG="$(jq -r --arg cur "${GITHUB_REF_NAME:-}" '
+            [.[] | select(.draft == false and .tag_name != $cur)
+                 | select(any(.assets[]?; (.name | startswith("YuSU_")) and (.name | endswith(".apk"))))]
+            | .[0].tag_name // empty
+          ' <<< "$RELEASES_JSON")"
+
+          KERNEL_TAG="$(jq -r --arg cur "${GITHUB_REF_NAME:-}" '
+            [.[] | select(.draft == false and .tag_name != $cur)
+                 | select(
+                     any(.assets[]?; (.name | startswith("lkm-")) and (.name | endswith("_kernelsu.ko"))) and
+                     any(.assets[]?; .name | startswith("ksuinit-"))
+                   )]
+            | .[0].tag_name // empty
+          ' <<< "$RELEASES_JSON")"
+
+          echo "Latest APK release tag: ${APK_TAG:-none}, kernel release tag: ${KERNEL_TAG:-none}"
+
+          NEED_KERNEL="true"
+          if [ -n "$KERNEL_TAG" ] && git rev-parse -q --verify "refs/tags/$KERNEL_TAG" >/dev/null; then
+            if git diff --quiet "refs/tags/$KERNEL_TAG" HEAD -- kernel/ uapi/; then
+              NEED_KERNEL="false"
+            fi
+          fi
+
+          NEED_USERSPACE="true"
+          if [ "$NEED_KERNEL" = "false" ] && [ -n "$APK_TAG" ] && git rev-parse -q --verify "refs/tags/$APK_TAG" >/dev/null; then
+            if git diff --quiet "refs/tags/$APK_TAG" HEAD -- kernel/ uapi/ userspace/ Cargo.toml Cargo.lock; then
+              NEED_USERSPACE="false"
+            fi
+          fi
+
+          echo "need_kernel=$NEED_KERNEL" >> "$GITHUB_OUTPUT"
+          echo "need_userspace=$NEED_USERSPACE" >> "$GITHUB_OUTPUT"
+          echo "apk_tag=$APK_TAG" >> "$GITHUB_OUTPUT"
+          echo "kernel_tag=$KERNEL_TAG" >> "$GITHUB_OUTPUT"
+          echo "Decision -> need_kernel=$NEED_KERNEL, need_userspace=$NEED_USERSPACE"
+
   generate-key:
     runs-on: ubuntu-latest
     outputs:
@@ -96,7 +161,8 @@ jobs:
           echo "Certificate hash: $HASH"
 
   build-lkm:
-    needs: generate-key
+    needs: [generate-key, detect-changes]
+    if: needs.detect-changes.outputs.need_kernel == 'true'
     uses: ./.github/workflows/build-lkm.yml
     with:
       expected_size: ${{ needs.generate-key.outputs.expected_size || '' }}
@@ -104,9 +170,59 @@ jobs:
     secrets: inherit
 
   build-ksuinit:
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.need_kernel == 'true'
     uses: ./.github/workflows/ksuinit.yml
 
+  reuse-kernel-artifacts:
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.need_kernel == 'false' && needs.detect-changes.outputs.need_userspace == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download LKM and ksuinit from previous kernel release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KERNEL_TAG: ${{ needs.detect-changes.outputs.kernel_tag }}
+        run: |
+          mkdir -p prev_kernel
+          gh release download "$KERNEL_TAG" -R "${{ github.repository }}" -D prev_kernel -p "lkm-*_kernelsu.ko" -p "ksuinit-*"
+          mkdir -p lkm-stage/aarch64 lkm-stage/x86_64 ksuinit-aarch64 ksuinit-x86_64 ksuinit-riscv64
+          for ko in prev_kernel/lkm-aarch64-*_kernelsu.ko; do
+            base="${ko##*/lkm-aarch64-}"
+            cp -f "$ko" "lkm-stage/aarch64/$base"
+          done
+          for ko in prev_kernel/lkm-x86_64-*_kernelsu.ko; do
+            base="${ko##*/lkm-x86_64-}"
+            cp -f "$ko" "lkm-stage/x86_64/$base"
+          done
+          cp -f prev_kernel/ksuinit-aarch64 ksuinit-aarch64/ksuinit
+          cp -f prev_kernel/ksuinit-x86_64 ksuinit-x86_64/ksuinit
+          cp -f prev_kernel/ksuinit-riscv64 ksuinit-riscv64/ksuinit
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: reused-lkm-aarch64
+          path: lkm-stage/aarch64/*_kernelsu.ko
+      - uses: actions/upload-artifact@v7
+        with:
+          name: reused-lkm-x86_64
+          path: lkm-stage/x86_64/*_kernelsu.ko
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ksuinit-aarch64
+          path: ksuinit-aarch64/ksuinit
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ksuinit-x86_64
+          path: ksuinit-x86_64/ksuinit
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ksuinit-riscv64
+          path: ksuinit-riscv64/ksuinit
+
   build-yscore:
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.need_userspace == 'true'
     strategy:
       matrix:
         include:
@@ -118,7 +234,13 @@ jobs:
       target: ${{ matrix.target }}
 
   build-ksud:
-    needs: [build-lkm, build-ksuinit]
+    needs: [detect-changes, build-lkm, build-ksuinit, reuse-kernel-artifacts]
+    if: >-
+      always() &&
+      needs.detect-changes.outputs.need_userspace == 'true' &&
+      (needs.build-lkm.result == 'success' || needs.build-lkm.result == 'skipped') &&
+      (needs.build-ksuinit.result == 'success' || needs.build-ksuinit.result == 'skipped') &&
+      (needs.reuse-kernel-artifacts.result == 'success' || needs.reuse-kernel-artifacts.result == 'skipped')
     strategy:
       matrix:
         include:
@@ -130,9 +252,10 @@ jobs:
       target: ${{ matrix.target }}
       pack_lkm: true
       pack_ksuinit: true
-  
+
   build-ksud-extra:
-    needs: [build-lkm, build-ksuinit]
+    needs: [detect-changes, build-lkm, build-ksuinit]
+    if: needs.detect-changes.outputs.need_kernel == 'true'
     strategy:
       matrix:
         include:
@@ -227,8 +350,14 @@ jobs:
           path: "manager/app/build/outputs/mapping/release/"
 
   repack-manager:
-    needs: [build-manager, build-ksud, build-yscore, generate-key]
-    if: always() && needs.build-manager.result == 'success' && needs.build-ksud.result == 'success' && needs.build-yscore.result == 'success' && needs.generate-key.result == 'success'
+    needs: [detect-changes, build-manager, build-ksud, build-yscore, generate-key]
+    if: >-
+      always() &&
+      needs.detect-changes.result == 'success' &&
+      needs.build-manager.result == 'success' &&
+      needs.generate-key.result == 'success' &&
+      (needs.build-ksud.result == 'success' || needs.build-ksud.result == 'skipped') &&
+      (needs.build-yscore.result == 'success' || needs.build-yscore.result == 'skipped')
     runs-on: ubuntu-latest
 
     steps:
@@ -253,40 +382,67 @@ jobs:
           path: artifacts/manager-gradle
 
       - name: Download arm64 ksud
+        if: needs.detect-changes.outputs.need_userspace == 'true'
         uses: actions/download-artifact@v8
         with:
           name: ksud-aarch64-linux-android
           path: artifacts/ksud-aarch64-linux-android
 
       - name: Download x86_64 ksud
+        if: needs.detect-changes.outputs.need_userspace == 'true'
         uses: actions/download-artifact@v8
         with:
           name: ksud-x86_64-linux-android
           path: artifacts/ksud-x86_64-linux-android
 
       - name: Download RISC-V ksud
+        if: needs.detect-changes.outputs.need_userspace == 'true'
         uses: actions/download-artifact@v8
         with:
           name: ksud-riscv64-linux-android
           path: artifacts/ksud-riscv64-linux-android
 
       - name: Download arm64 yscore
+        if: needs.detect-changes.outputs.need_userspace == 'true'
         uses: actions/download-artifact@v8
         with:
           name: yscore-aarch64-linux-android
           path: artifacts/yscore-aarch64-linux-android
 
       - name: Download x86_64 yscore
+        if: needs.detect-changes.outputs.need_userspace == 'true'
         uses: actions/download-artifact@v8
         with:
           name: yscore-x86_64-linux-android
           path: artifacts/yscore-x86_64-linux-android
 
       - name: Download RISC-V yscore
+        if: needs.detect-changes.outputs.need_userspace == 'true'
         uses: actions/download-artifact@v8
         with:
           name: yscore-riscv64-linux-android
           path: artifacts/yscore-riscv64-linux-android
+
+      - name: Reuse ksud and yscore from previous release APK
+        if: needs.detect-changes.outputs.need_userspace != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK_TAG: ${{ needs.detect-changes.outputs.apk_tag }}
+        run: |
+          mkdir -p prev_apk
+          gh release download "$APK_TAG" -R "${{ github.repository }}" -D prev_apk -p "YuSU_*.apk"
+          PREV_APK="$(find prev_apk -type f -name 'YuSU_*.apk' | head -n 1)"
+          test -n "$PREV_APK"
+          for pair in \
+            "arm64-v8a:aarch64-linux-android" \
+            "x86_64:x86_64-linux-android" \
+            "riscv64:riscv64-linux-android"; do
+            arch="${pair%%:*}"
+            triple="${pair##*:}"
+            mkdir -p "artifacts/ksud-$triple" "artifacts/yscore-$triple"
+            unzip -p "$PREV_APK" "lib/$arch/libysd.so" > "artifacts/ksud-$triple/ksud"
+            unzip -p "$PREV_APK" "lib/$arch/libyscore.so" > "artifacts/yscore-$triple/libyscore.so"
+          done
 
       - name: Place manager apk, ksud, and yscore artifacts
         run: |

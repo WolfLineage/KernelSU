@@ -144,7 +144,12 @@ class TerminalViewModel : ViewModel() {
     private var lastCommandAt = 0L
 
     @Synchronized
-    fun closeSession(id: Long) = finishSession(id)
+    fun closeSession(id: Long) {
+        finishSession(id)
+        if (synchronized(sessions) { sessions.isEmpty() }) {
+            newSession()
+        }
+    }
 
     @Synchronized
     private fun finishSession(id: Long) {
@@ -245,6 +250,9 @@ class TerminalViewModel : ViewModel() {
             it.copy(
                 frame = frame,
                 sessions = snapshot.map { session -> session.id },
+                sessionTabs = snapshot.map { session ->
+                    TerminalTabInfo(id = session.id, finished = session.finished)
+                },
                 activeSessionId = activeId,
                 connected = activeId != null,
             )

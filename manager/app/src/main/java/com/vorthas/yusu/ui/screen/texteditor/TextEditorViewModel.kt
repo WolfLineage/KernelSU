@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vorthas.yusu.data.filemanager.FileKind
@@ -221,7 +223,7 @@ class TextEditorViewModel : ViewModel() {
         result.fold(
             onSuccess = { page ->
                 val isHex = forceHex
-                val language = SourceSyntax.langFor(path)
+                val language = SourceSyntax.langFor(path, if (reset) page.text else "")
                 // Build the final styled rows here on IO. Building AnnotatedString in
                 // composition made fast scrolling through XML-heavy directories janky.
                 fun row(text: String, number: Int): Triple<String, Int, AnnotatedString> {
@@ -230,8 +232,13 @@ class TextEditorViewModel : ViewModel() {
                         if (!isHex && language != SourceSyntax.Lang.PLAIN) {
                             SourceSyntax.tokenize(text, language).forEach { token ->
                                 if (token.start < token.end && token.end <= text.length) {
+                                    val tokenStyle = SourceSyntax.style(token.kind)
                                     addStyle(
-                                        SpanStyle(color = Color(SourceSyntax.color(token.kind))),
+                                        SpanStyle(
+                                            color = Color(tokenStyle.color),
+                                            fontWeight = if (tokenStyle.bold) FontWeight.Bold else null,
+                                            fontStyle = if (tokenStyle.italic) FontStyle.Italic else null,
+                                        ),
                                         token.start,
                                         token.end,
                                     )
