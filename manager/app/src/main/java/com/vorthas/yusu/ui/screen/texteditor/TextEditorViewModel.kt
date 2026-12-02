@@ -8,6 +8,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vorthas.yusu.data.filemanager.AxmlDecoder
+import com.vorthas.yusu.data.filemanager.DexSummaryDecoder
 import com.vorthas.yusu.data.filemanager.FileKind
 import com.vorthas.yusu.data.filemanager.FileManagerRepository
 import com.vorthas.yusu.data.filemanager.FileViewerRepository
@@ -166,7 +168,10 @@ class TextEditorViewModel : ViewModel() {
                     onFailure = { error -> fail(path, size, error) },
                 )
             }
-            FileViewMode.CONTINUOUS -> readChunk(path, kind, size, reset = true)
+            FileViewMode.CONTINUOUS -> {
+                if (tryLoadStructuredBinary(path, size)) return@launch
+                readChunk(path, kind, size, reset = true)
+            }
             FileViewMode.ARCHIVE -> {
                 archiveEntriesPath = path
                 val result = runCatching { FileViewerRepository.listArchive(path, ksuApp.cacheDir) }
@@ -212,6 +217,61 @@ class TextEditorViewModel : ViewModel() {
         if (current.mode != FileViewMode.CONTINUOUS || loadingMore || !current.hasMore) return@launch
         readChunk(current.path, if (forceHex) FileKind.BINARY else FileKind.TEXT,
             current.fileSize, reset = false)
+    }
+
+    /**
+     * Decode compiled Android Binary XML (`AndroidManifest.xml`, `res/**/*.xml`) or Dalvik DEX
+     * (`classes.dex`) into human-readable highlighted lines, mirroring MT2 Manager's APK viewer.
+     */
+    private fun tryLoadStructuredBinary(path: String, size: Long, forceDex: Boolean = false): Boolean {
+        val head = runCatching { FileManagerRepository.readHeader(path, 16) }.getOrDefault(ByteArray(0))
+        val isAxml = !forceDex && AxmlDecoder.isBinaryXml(head) && size in 8L..(16L * 1024 * 1024)
+        val isDex = DexSummaryDecoder.isDex(head) && size in 112L..(64L * 1024 * 1024)
+        if (!isAxml && !isDex) return false
+
+        val bytes = runCatching { FileManagerRepository.readBytesCapped(path, size.toInt()) }.getOrNull() ?: return false
+        val decoded = if (isAxml) AxmlDecoder.decode(bytes) else DexSummaryDecoder.summarize(bytes)
+        if (decoded.isNullOrEmpty()) return false
+
+        val lang = if (isAxml) SourceSyntax.Lang.XML else SourceSyntax.Lang.C_LIKE
+        var lineNo = 1
+        val rows = decoded.lineSequence().flatMap { raw ->
+            val num = lineNo++
+            wrapLongLine(raw).map { piece ->
+                val styled = buildAnnotatedString {
+                    append(piece)
+                    SourceSyntax.tokenize(piece, lang).forEach { token ->
+                        if (token.start < token.end && token.end <= piece.length) {
+                            val tokenStyle = SourceSyntax.style(token.kind)
+                            addStyle(
+                                SpanStyle(
+                                    color = Color(tokenStyle.color),
+                                    fontWeight = if (tokenStyle.bold) FontWeight.Bold else null,
+                                    fontStyle = if (tokenStyle.italic) FontStyle.Italic else null,
+                                ),
+                                token.start,
+                                token.end,
+                            )
+                        }
+                    }
+                }
+                Triple(piece, num, styled)
+            }
+        }.toList()
+
+        _state.update { state ->
+            state.copy(
+                loading = false,
+                isHex = false,
+                lines = rows.map { it.first },
+                lineNumbers = rows.map { it.second },
+                lineTexts = rows.map { it.third },
+                loadedBytes = size,
+                hasMore = false,
+                message = null,
+            )
+        }
+        return true
     }
 
     private suspend fun readChunk(path: String, kind: FileKind, size: Long, reset: Boolean) {
@@ -400,8 +460,17 @@ class TextEditorViewModel : ViewModel() {
             )
         }
         when (mode) {
-            FileViewMode.CONTINUOUS -> readChunk(path,
-                if (forceHex) FileKind.BINARY else FileKind.TEXT, size, reset = true)
+            FileViewMode.CONTINUOUS -> {
+                if (!forceHex && (choice == "xml" || choice == "dex" || choice == "text")) {
+                    if (tryLoadStructuredBinary(path, size, forceDex = choice == "dex")) return@launch
+                }
+                readChunk(
+                    path,
+                    if (forceHex) FileKind.BINARY else FileKind.TEXT,
+                    size,
+                    reset = true,
+                )
+            }
             FileViewMode.ARCHIVE -> {
                 archiveEntriesPath = path
                 val result = runCatching { FileViewerRepository.listArchive(path, ksuApp.cacheDir) }

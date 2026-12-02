@@ -102,6 +102,7 @@ import com.vorthas.yusu.ui.screen.flash.FlashScreen
 import com.vorthas.yusu.ui.screen.home.HomePager
 import com.vorthas.yusu.ui.screen.home.LocalHomeLayoutStyle
 import com.vorthas.yusu.ui.screen.install.InstallScreen
+import com.vorthas.yusu.ui.screen.installedapps.InstalledAppsScreen
 import com.vorthas.yusu.ui.screen.module.ModulePager
 import com.vorthas.yusu.ui.screen.modulerepo.ModuleRepoDetailScreen
 import com.vorthas.yusu.ui.screen.modulerepo.ModuleRepoScreen
@@ -471,6 +472,15 @@ class MainActivity : ComponentActivity() {
                                 secondaryEntryHost(key) {
                                     if (uiState.enableFileManager) {
                                         FileManagerScreen(initialPath = key.initialPath, requestId = key.requestId)
+                                    } else {
+                                        DisabledFeaturePage()
+                                    }
+                                }
+                            }
+                            entry<Route.InstalledApps>(swipeDismiss = swipeDismiss) { key ->
+                                secondaryEntryHost(key) {
+                                    if (uiState.enableFileManager) {
+                                        InstalledAppsScreen(key.targetDir)
                                     } else {
                                         DisabledFeaturePage()
                                     }

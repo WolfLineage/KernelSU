@@ -25,9 +25,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vorthas.yusu.data.filemanager.ArchiveOperations
 import com.vorthas.yusu.data.filemanager.FileKind
 import com.vorthas.yusu.data.filemanager.FileManagerRepository
 import com.vorthas.yusu.data.filemanager.FileViewerRepository
+import com.vorthas.yusu.data.filemanager.PackageIconResolver
 import com.vorthas.yusu.ksuApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -35,9 +37,10 @@ import kotlinx.coroutines.withContext
 import com.vorthas.yusu.R
 import com.vorthas.yusu.ui.LocalUiMode
 import com.vorthas.yusu.ui.UiMode
-import com.vorthas.yusu.ui.component.dialog.rememberConfirmDialog
 import com.vorthas.yusu.ui.navigation3.LocalNavigator
 import com.vorthas.yusu.ui.navigation3.Route
+
+internal const val INSTALLED_APPS_NAV_KEY = "installed_apps_nav"
 
 @Composable
 fun FileManagerScreen(
@@ -59,12 +62,43 @@ fun FileManagerScreen(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val activityViewModel = com.vorthas.yusu.ui.LocalActivityViewModel.current
     val pendingReveal by activityViewModel.pendingRevealPath.collectAsStateWithLifecycle()
-    var apkTarget by remember { mutableStateOf<String?>(null) }
-    var apkInfoText by remember { mutableStateOf<String?>(null) }
-    val apkDialog = rememberConfirmDialog(
-        onConfirm = { apkTarget?.let(viewModel::installApk); apkTarget = null },
-        onDismiss = { apkTarget = null },
-    )
+    // Triple(pane, realOrExtractedPath, displayPath)
+    var apkDialogTarget by remember { mutableStateOf<Triple<Int, String, String>?>(null) }
+
+    LaunchedEffect(Unit) {
+        PackageIconResolver.ensureLoaded()
+    }
+
+    LaunchedEffect(navigator) {
+        navigator.observeResult<String>(INSTALLED_APPS_NAV_KEY).collect { action ->
+            navigator.clearResult(INSTALLED_APPS_NAV_KEY)
+            when {
+                action.startsWith("reveal:") -> {
+                    val targetPath = action.removePrefix("reveal:")
+                    if (targetPath.isNotBlank()) viewModel.reveal(state.activePane, targetPath)
+                }
+                action.startsWith("dir:") -> {
+                    val dirPath = action.removePrefix("dir:")
+                    if (dirPath.isNotBlank()) {
+                        viewModel.navigate(state.activePane, FileManagerRepository.resolveLink(dirPath))
+                    }
+                }
+                action.startsWith("browse:") -> {
+                    val apkPath = action.removePrefix("browse:")
+                    if (apkPath.isNotBlank()) {
+                        viewModel.navigate(
+                            state.activePane,
+                            FileViewerRepository.archiveVirtualPath(FileManagerRepository.resolveLink(apkPath), ""),
+                        )
+                    }
+                }
+                action == "refresh" -> {
+                    viewModel.refresh(0)
+                    viewModel.refresh(1)
+                }
+            }
+        }
+    }
 
     // External "Open with" → reveal in the active pane. Two entry points:
     //  - the main-screen pager consumes MainActivityViewModel.pendingRevealPath
@@ -75,24 +109,6 @@ fun FileManagerScreen(
         if (path != null) {
             viewModel.reveal(state.activePane, path)
             if (usePendingReveal) activityViewModel.consumeReveal()
-        }
-    }
-    LaunchedEffect(apkTarget) {
-        val path = apkTarget
-        if (path == null) {
-            apkInfoText = null
-        } else {
-            apkInfoText = withContext(Dispatchers.IO) {
-                runCatching {
-                    FileManagerRepository.apkInfo(path, ksuApp.cacheDir, ksuApp.packageManager)
-                }.getOrNull()?.let { info ->
-                    "${info.label}\n${info.packageName}\n${info.versionName} (${info.versionCode})"
-                }
-            }
-            apkDialog.showConfirm(
-                title = context.getString(R.string.install_apk_prompt),
-                content = apkInfoText ?: path.substringAfterLast('/'),
-            )
         }
     }
 
@@ -124,19 +140,66 @@ fun FileManagerScreen(
     // Symlinks are resolved once here so every UI variant (and the search dialog)
     // navigates to the target instead of trying to list/open the link itself.
     fun resolve(path: String): String = FileManagerRepository.resolveLink(path)
-    fun open(pane: Int, path: String) {
+
+    fun routeViewerChoice(pane: Int, realPath: String, displayPath: String, choice: String, displayName: String? = null) {
+        when (choice) {
+            "archive" -> viewModel.navigate(pane, FileViewerRepository.archiveVirtualPath(realPath, ""))
+            "apk_info", "apks" -> apkDialogTarget = Triple(pane, realPath, displayPath)
+            "image", "svg", "ninepatch" -> navigator.push(Route.TextEditor(realPath, openAs = "image", displayName = displayName))
+            "video", "audio" -> navigator.push(Route.TextEditor(realPath, openAs = "video", displayName = displayName))
+            "hex" -> navigator.push(Route.TextEditor(realPath, openAs = "hex", displayName = displayName))
+            "xml" -> navigator.push(Route.TextEditor(realPath, openAs = "xml", displayName = displayName))
+            "dex" -> navigator.push(Route.TextEditor(realPath, openAs = "dex", displayName = displayName))
+            else -> navigator.push(Route.TextEditor(realPath, openAs = "text", displayName = displayName))
+        }
+    }
+
+    fun openAs(pane: Int, path: String, choice: String) {
         val virtual = FileViewerRepository.parseArchiveVirtual(path)
         if (virtual != null) {
-            // A file inside an archive: extract it to cache, then pick or preview the real file.
             val (archive, entry) = virtual
             val display = entry.substringAfterLast('/')
+            val displayFull = ArchiveOperations.formatDisplayPath(path)
             scope.launch(Dispatchers.IO) {
                 val extracted = runCatching { FileViewerRepository.extractEntry(archive, entry, ksuApp.cacheDir) }
                     .getOrNull()
                 withContext(Dispatchers.Main) {
                     if (extracted != null) {
-                        if (pickMode) onPick(extracted.path)
-                        else navigator.push(Route.TextEditor(extracted.path, displayName = display))
+                        routeViewerChoice(pane, extracted.path, displayFull, choice, displayName = display)
+                    } else {
+                        Toast.makeText(context, "无法预览该条目", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            return
+        }
+        val target = resolve(path)
+        if (FileManagerRepository.isDirectory(target)) {
+            viewModel.navigate(pane, target)
+        } else {
+            routeViewerChoice(pane, target, target, choice)
+        }
+    }
+
+    fun open(pane: Int, path: String) {
+        val virtual = FileViewerRepository.parseArchiveVirtual(path)
+        if (virtual != null) {
+            // A file inside an archive: extract it to cache, then pick, inspect APK, or preview.
+            val (archive, entry) = virtual
+            val display = entry.substringAfterLast('/')
+            val displayFull = ArchiveOperations.formatDisplayPath(path)
+            scope.launch(Dispatchers.IO) {
+                val extracted = runCatching { FileViewerRepository.extractEntry(archive, entry, ksuApp.cacheDir) }
+                    .getOrNull()
+                withContext(Dispatchers.Main) {
+                    if (extracted != null) {
+                        when {
+                            pickMode -> onPick(extracted.path)
+                            FileManagerRepository.isApkPath(entry) -> apkDialogTarget = Triple(pane, extracted.path, displayFull)
+                            FileViewerRepository.archiveKind(entry) != null ->
+                                viewModel.navigate(pane, FileViewerRepository.archiveVirtualPath(extracted.path, ""))
+                            else -> navigator.push(Route.TextEditor(extracted.path, displayName = display))
+                        }
                     } else {
                         Toast.makeText(context, "无法预览该条目", Toast.LENGTH_SHORT).show()
                     }
@@ -151,26 +214,21 @@ fun FileManagerScreen(
             // Upload picker: hand the real file back to the calling app (never execute/install/open).
             onPick(target)
         } else if (FileManagerRepository.isApkPath(target)) {
-            // MT style: tapping an APK shows the install dialog, not the archive browser.
-            apkTarget = target
+            // MT2 style: tapping an APK shows the APK info dialog with "查看 / 取消 / 安装".
+            apkDialogTarget = Triple(pane, target, target)
         } else if (FileViewerRepository.archiveKind(target) != null) {
-            // MT style: browse the archive in THIS pane; the other pane is untouched.
+            // MT2 style: browse the archive in THIS pane; the other pane is untouched.
             viewModel.navigate(pane, FileViewerRepository.archiveVirtualPath(target, ""))
         } else {
-            // Recognise every file type up front so a tap opens the right viewer directly,
-            // never an editor-plus-chooser double act. The "Open with" panel is reachable
-            // from the editor's top menu instead.
-            val openAs = when (FileManagerRepository.sniff(target)) {
+            val openAsChoice = when (FileManagerRepository.sniff(target)) {
                 FileKind.IMAGE -> "image"
                 FileKind.VIDEO -> "video"
                 FileKind.SQLITE -> "sqlite"
                 FileKind.PDF -> "pdf"
                 FileKind.ARCHIVE -> "archive"
-                // MT opens large text-ish files (self-extracting scripts, ELF payloads)
-                // in the unified text editor. Hex is opt-in from "打开方式" only.
                 else -> "text"
             }
-            navigator.push(Route.TextEditor(target, openAs))
+            navigator.push(Route.TextEditor(target, openAsChoice))
         }
     }
 
@@ -224,11 +282,39 @@ fun FileManagerScreen(
         onUpdateBookmark = viewModel::updateBookmark,
         onMoveBookmark = viewModel::moveBookmark,
         onRemoveBookmark = viewModel::removeBookmark,
+        onReveal = { pane, path -> viewModel.reveal(pane, path) },
+        onBrowseArchive = { pane, path ->
+            viewModel.navigate(pane, FileViewerRepository.archiveVirtualPath(resolve(path), ""))
+        },
+        onOpenAs = { pane, path, choice -> openAs(pane, path, choice) },
+        onOpenInstalledApps = {
+            val activePath = state.panes.getOrNull(state.activePane)?.path
+            val exportDir = activePath?.let { p ->
+                FileViewerRepository.parseArchiveVirtual(p)?.let { FileManagerRepository.parent(it.first) } ?: p
+            }
+            navigator.navigateForResult(Route.InstalledApps(exportDir), INSTALLED_APPS_NAV_KEY)
+        },
     )
 
     when (uiMode) {
         UiMode.Miuix -> FileManagerScreenMiuix(state, actions, bottomPadding, onRunScript)
         UiMode.Material -> FileManagerScreenMaterial(state, actions, bottomPadding, onRunScript)
+    }
+
+    apkDialogTarget?.let { (targetPane, realPath, displayPath) ->
+        ApkDetailDialog(
+            path = realPath,
+            displayPath = displayPath,
+            onDismiss = { apkDialogTarget = null },
+            onBrowse = {
+                apkDialogTarget = null
+                viewModel.navigate(targetPane, FileViewerRepository.archiveVirtualPath(realPath, ""))
+            },
+            onInstall = {
+                apkDialogTarget = null
+                viewModel.installApk(realPath)
+            },
+        )
     }
 
     // MT-style extraction dialog: a small window with the current file and a bar,

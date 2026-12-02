@@ -512,112 +512,132 @@ private fun BrowserTerminalTabBar(
     val dividerColor = (wpTokens?.group?.contentColor ?: toolTextColor()).copy(alpha = 0.14f)
     val tabShape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
 
-    Row(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .height(38.dp)
             .background(stripBg)
             .padding(start = 6.dp, end = 6.dp, top = 5.dp),
-        verticalAlignment = Alignment.Bottom,
     ) {
-        Row(
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .fillMaxHeight()
-                .horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            tabs.forEachIndexed { index, tab ->
-                val isActive = tab.id == activeSessionId
-                val nextIsActive = tabs.getOrNull(index + 1)?.id == activeSessionId
-
-                Row(
-                    modifier = Modifier
-                        .widthIn(min = 104.dp, max = 168.dp)
-                        .fillMaxHeight()
-                        .clip(tabShape)
-                        .background(if (isActive) activeTabBg else Color.Transparent)
-                        .clickable { onSelectTab(tab.id) }
-                        .padding(start = 10.dp, end = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Terminal,
-                        contentDescription = null,
-                        tint = when {
-                            tab.finished -> (if (isActive) activeTextColor else inactiveTextColor).copy(alpha = 0.48f)
-                            isActive -> activeIconColor
-                            else -> inactiveTextColor
-                        },
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (tab.finished) "会话 ${tab.id} · 结束" else "会话 ${tab.id}",
-                        color = if (isActive) activeTextColor else inactiveTextColor,
-                        fontSize = 12.sp,
-                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isActive) activeTextColor.copy(alpha = 0.12f)
-                                else Color.Transparent
-                            )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { onCloseTab(tab) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "关闭会话 ${tab.id}",
-                            tint = (if (isActive) activeTextColor else inactiveTextColor).copy(
-                                alpha = if (isActive) 0.9f else 0.72f
-                            ),
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
-                }
-
-                // Browser-style subtle separator only between two unselected tabs
-                if (!isActive && !nextIsActive && index < tabs.lastIndex) {
-                    Box(
-                        modifier = Modifier
-                            .padding(bottom = 8.dp)
-                            .width(1.dp)
-                            .height(15.dp)
-                            .background(dividerColor),
-                    )
-                } else if (index < tabs.lastIndex) {
-                    Spacer(modifier = Modifier.width(2.dp))
-                }
+        // Reserve 28.dp ("+" button) + 4.dp spacer + 2.dp rounding slack = 34.dp.
+        // Sizing each tab to at most (available - 2.dp) / 2 (capped at 136.dp) guarantees
+        // at least 2 full tabs and their close "x" buttons are completely visible in portrait
+        // without scrolling, while leaving a peek of any 3rd+ tab to signal horizontal scroll.
+        val availableForTabs = (maxWidth - 34.dp).coerceAtLeast(160.dp)
+        val tabMaxWidth = ((availableForTabs - 2.dp) / 2).coerceIn(84.dp, 136.dp)
+        val tabMinWidth = minOf(90.dp, tabMaxWidth)
+        val tabScrollState = rememberScrollState()
+        val prevTabCount = remember { mutableIntStateOf(tabs.size) }
+        LaunchedEffect(tabs.size, activeSessionId) {
+            if (tabs.size > prevTabCount.intValue && tabs.size > 2 && tabs.lastOrNull()?.id == activeSessionId) {
+                tabScrollState.animateScrollTo(tabScrollState.maxValue)
             }
+            prevTabCount.intValue = tabs.size
         }
 
-        Spacer(modifier = Modifier.width(4.dp))
-        Box(
-            modifier = Modifier
-                .padding(bottom = 3.dp)
-                .size(28.dp)
-                .clip(CircleShape)
-                .background((wpTokens?.group?.contentColor ?: toolTextColor()).copy(alpha = 0.08f))
-                .clickable { onNewTab() },
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.Bottom,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = "新建会话",
-                tint = wpTokens?.group?.contentColor ?: toolTextColor(),
-                modifier = Modifier.size(17.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxHeight()
+                    .horizontalScroll(tabScrollState),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                tabs.forEachIndexed { index, tab ->
+                    val isActive = tab.id == activeSessionId
+                    val nextIsActive = tabs.getOrNull(index + 1)?.id == activeSessionId
+
+                    Row(
+                        modifier = Modifier
+                            .widthIn(min = tabMinWidth, max = tabMaxWidth)
+                            .fillMaxHeight()
+                            .clip(tabShape)
+                            .background(if (isActive) activeTabBg else Color.Transparent)
+                            .clickable { onSelectTab(tab.id) }
+                            .padding(start = 8.dp, end = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Terminal,
+                            contentDescription = null,
+                            tint = when {
+                                tab.finished -> (if (isActive) activeTextColor else inactiveTextColor).copy(alpha = 0.48f)
+                                isActive -> activeIconColor
+                                else -> inactiveTextColor
+                            },
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (tab.finished) "会话 ${tab.id} · 结束" else "会话 ${tab.id}",
+                            color = if (isActive) activeTextColor else inactiveTextColor,
+                            fontSize = 12.sp,
+                            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isActive) activeTextColor.copy(alpha = 0.12f)
+                                    else Color.Transparent
+                                )
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { onCloseTab(tab) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "关闭会话 ${tab.id}",
+                                tint = (if (isActive) activeTextColor else inactiveTextColor).copy(
+                                    alpha = if (isActive) 0.9f else 0.72f
+                                ),
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    }
+
+                    // Browser-style subtle separator only between two unselected tabs
+                    if (!isActive && !nextIsActive && index < tabs.lastIndex) {
+                        Box(
+                            modifier = Modifier
+                                .padding(bottom = 8.dp)
+                                .width(1.dp)
+                                .height(15.dp)
+                                .background(dividerColor),
+                        )
+                    } else if (index < tabs.lastIndex) {
+                        Spacer(modifier = Modifier.width(2.dp))
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .padding(bottom = 3.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background((wpTokens?.group?.contentColor ?: toolTextColor()).copy(alpha = 0.08f))
+                    .clickable { onNewTab() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "新建会话",
+                    tint = wpTokens?.group?.contentColor ?: toolTextColor(),
+                    modifier = Modifier.size(17.dp),
+                )
+            }
         }
     }
 }

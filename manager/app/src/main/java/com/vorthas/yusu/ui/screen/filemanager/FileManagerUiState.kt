@@ -105,4 +105,7 @@ data class FileManagerActions(
     val onMoveBookmark: (Int, Int) -> Unit = { _, _ -> },
     val onRemoveBookmark: (String) -> Unit = {},
     val onReveal: (Int, String) -> Unit = { _, _ -> },
+    val onBrowseArchive: (Int, String) -> Unit = { _, _ -> },
+    val onOpenAs: (Int, String, String) -> Unit = { _, _, _ -> },
+    val onOpenInstalledApps: () -> Unit = {},
 )

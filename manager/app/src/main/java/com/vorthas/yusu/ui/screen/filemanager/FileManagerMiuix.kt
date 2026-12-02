@@ -135,6 +135,11 @@ internal fun FileManagerScreenMiuix(
                 actions.onNavigate(state.activePane, path)
                 menuOpen = false
             },
+            showTools = !state.pickMode,
+            onOpenInstalledApps = {
+                menuOpen = false
+                actions.onOpenInstalledApps()
+            },
         )
     }
 
@@ -148,8 +153,11 @@ internal fun FileManagerScreenMiuix(
             onDismiss = { searchOpen = false },
             onNavigate = { path -> actions.onNavigate(state.activePane, path) },
             onOpenFile = { path ->
-                // Let the shared open() handle APKs (install dialog) and archives.
-                actions.onOpenEditor(path)
+                when (resolveSearchFileTapAction(path, state.pickMode, ::isElfFile)) {
+                    SearchFileTapAction.PICK_FILE,
+                    SearchFileTapAction.OPEN_FILE -> actions.onOpenEditor(path)
+                    SearchFileTapAction.NAVIGATE_PARENT -> actions.onReveal(state.activePane, path)
+                }
             },
         )
     }

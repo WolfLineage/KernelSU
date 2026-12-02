@@ -326,8 +326,13 @@ sealed class InstallResult {
     data class Failed(val code: String?, val detail: String) : InstallResult()
 }
 
-    /** Install an APK through the root package manager. */
+    /** Install an APK (or `.apks` / `.xapk` split bundle) through the root package manager. */
     fun installApk(path: String, allowDowngrade: Boolean = false, forceStop: Boolean = false): InstallResult {
+        val lowerName = path.substringAfterLast('/').lowercase()
+        if (lowerName.endsWith(".apks") || lowerName.endsWith(".xapk")) {
+            return installSplitApkBundle(path, allowDowngrade)
+        }
+
         // system_server cannot read APKs from FUSE paths (/sdcard, Android/data/...):
         // "System server has no access to read file context u:object_r:fuse:s0".
         // Copy into /data/local/tmp (which pm can read) and install from there.
@@ -357,6 +362,64 @@ sealed class InstallResult {
             .getOrElse { return InstallResult.Failed(null, it.message ?: "Install failed") }
         exec("rm -f ${staged.shellQuote()}")
 
+        return parsePmInstallOutput(result).also {
+            if (it is InstallResult.Success) PackageIconResolver.refreshAsync()
+        }
+    }
+
+    private fun installSplitApkBundle(bundlePath: String, allowDowngrade: Boolean): InstallResult {
+        val cacheStage = File(ksuApp.cacheDir, "fm-apks-install/${System.currentTimeMillis()}").apply { mkdirs() }
+        val remoteStage = "/data/local/tmp/yusu_apks_${System.currentTimeMillis()}"
+        return try {
+            val allItems = runCatching { FileViewerRepository.listArchive(bundlePath, ksuApp.cacheDir, limit = 500) }
+                .getOrDefault(emptyList())
+            val apkEntries = allItems.filter { !it.directory && it.name.endsWith(".apk", ignoreCase = true) }
+            if (apkEntries.isEmpty()) return InstallResult.ParseFailed("压缩包内未找到 APK 分包")
+
+            ArchiveOperations.transferFromArchive(
+                archivePath = bundlePath,
+                selectedInnerPaths = apkEntries.map { it.name },
+                targetDir = cacheStage.absolutePath,
+                move = false,
+                cacheDir = ksuApp.cacheDir,
+            )
+            val extractedApks = cacheStage.walkTopDown().filter { it.isFile && it.name.endsWith(".apk", true) }.toList()
+            if (extractedApks.isEmpty()) return InstallResult.ParseFailed("解压分包失败")
+
+            exec("mkdir -p ${remoteStage.shellQuote()}")
+            val remoteFiles = ArrayList<Pair<String, Long>>(extractedApks.size)
+            for ((idx, apk) in extractedApks.withIndex()) {
+                val rPath = "$remoteStage/split_$idx.apk"
+                val ok = exec("cp -- ${apk.absolutePath.shellQuote()} ${rPath.shellQuote()} && chmod 0644 ${rPath.shellQuote()}").isSuccess
+                if (!ok) return InstallResult.Unreadable("无法暂存分包 ${apk.name}")
+                remoteFiles += rPath to apk.length()
+            }
+
+            val flag = if (allowDowngrade) "-d " else ""
+            val createRes = exec("pm install-create -r --user 0 $flag 2>&1")
+            val createOut = (createRes.out + createRes.err).joinToString("\n")
+            val sessionId = Regex("\\[(\\d+)]").find(createOut)?.groupValues?.getOrNull(1)
+                ?: return InstallResult.Failed(null, createOut.take(200))
+
+            for ((idx, pair) in remoteFiles.withIndex()) {
+                val (rPath, len) = pair
+                val wRes = exec("pm install-write -S $len $sessionId split_$idx.apk ${rPath.shellQuote()} 2>&1")
+                if (!wRes.isSuccess) {
+                    exec("pm install-abandon $sessionId >/dev/null 2>&1")
+                    return parsePmInstallOutput(wRes)
+                }
+            }
+            val commitRes = exec("pm install-commit $sessionId 2>&1")
+            parsePmInstallOutput(commitRes).also {
+                if (it is InstallResult.Success) PackageIconResolver.refreshAsync()
+            }
+        } finally {
+            runCatching { cacheStage.deleteRecursively() }
+            runCatching { exec("rm -rf ${remoteStage.shellQuote()}") }
+        }
+    }
+
+    private fun parsePmInstallOutput(result: Shell.Result): InstallResult {
         val output = (result.out + result.err).joinToString("\n").trim()
         val code = Regex("Failure\\s*\\[(INSTALL_FAILED_[A-Z0-9_]+)\\]", RegexOption.IGNORE_CASE)
             .find(output)?.groupValues?.get(1)
@@ -375,28 +438,43 @@ sealed class InstallResult {
     }
 
     /**
-     * Parse APK metadata. Package archives in privileged locations are not readable by
-     * the app process, so the file is first streamed into [cacheDir] and parsed there.
-     * Returns null when the archive cannot be read/parsed.
+     * Parse APK metadata. Directly readable APKs are parsed in-place with zero file copies;
+     * privileged locations are streamed into [cacheDir] and parsed there.
      */
     fun apkInfo(path: String, cacheDir: File, pm: android.content.pm.PackageManager): ApkInfo? =
         runCatching {
-            val tmp = File.createTempFile("ysu_apk", ".apk", cacheDir.apply { mkdirs() })
-            try {
+            val direct = File(path)
+            var staged: File? = null
+            val localPath = if (direct.isFile && direct.canRead()) {
+                direct.absolutePath
+            } else {
+                val tmp = File.createTempFile("ysu_apk", ".apk", cacheDir.apply { mkdirs() })
+                staged = tmp
                 SuFileInputStream.open(rootFile(path)).use { input ->
                     tmp.outputStream().use { output -> input.copyTo(output) }
                 }
-                val packageInfo = pm.getPackageArchiveInfo(tmp.absolutePath, 0) ?: return null
+                tmp.absolutePath
+            }
+            try {
+                val packageInfo = pm.getPackageArchiveInfo(localPath, 0) ?: return null
                 val app = packageInfo.applicationInfo ?: return null
-                app.sourceDir = tmp.absolutePath
+                app.sourceDir = localPath
+                app.publicSourceDir = localPath
+                val size = if (direct.isFile && direct.canRead()) direct.length() else fileSize(path)
+                val installed = runCatching { pm.getPackageInfo(packageInfo.packageName, 0) }.getOrNull()
                 ApkInfo(
                     label = pm.getApplicationLabel(app).toString(),
                     packageName = packageInfo.packageName,
                     versionName = packageInfo.versionName ?: "",
                     versionCode = packageInfo.longVersionCode,
+                    minSdk = app.minSdkVersion,
+                    targetSdk = app.targetSdkVersion,
+                    fileSize = size,
+                    installedVersionName = installed?.versionName,
+                    installedVersionCode = installed?.longVersionCode,
                 )
             } finally {
-                tmp.delete()
+                staged?.let { runCatching { it.delete() } }
             }
         }.getOrNull()
 
@@ -405,6 +483,11 @@ sealed class InstallResult {
         val packageName: String,
         val versionName: String,
         val versionCode: Long,
+        val minSdk: Int = 0,
+        val targetSdk: Int = 0,
+        val fileSize: Long = 0L,
+        val installedVersionName: String? = null,
+        val installedVersionCode: Long? = null,
     )
 
     /** Open a root-aware stream for callers that need to parse a file incrementally. */
@@ -662,6 +745,30 @@ sealed class InstallResult {
 
     fun readText(path: String): String =
         SuFileInputStream.open(rootFile(path)).bufferedReader(Charsets.UTF_8).use { it.readText() }
+
+    /** Read up to [maxBytes] raw bytes from [path] (used for bounded AXML/DEX decoding). */
+    fun readBytesCapped(path: String, maxBytes: Int): ByteArray {
+        val cap = maxBytes.coerceIn(0, 64 * 1024 * 1024)
+        val direct = File(path)
+        val stream: InputStream = if (direct.isFile && direct.canRead()) {
+            direct.inputStream()
+        } else {
+            SuFileInputStream.open(rootFile(path))
+        }
+        return stream.buffered().use { input ->
+            val out = java.io.ByteArrayOutputStream(minOf(cap, 64 * 1024))
+            val buf = ByteArray(16 * 1024)
+            var total = 0
+            while (total < cap) {
+                val want = minOf(buf.size, cap - total)
+                val n = input.read(buf, 0, want)
+                if (n <= 0) break
+                out.write(buf, 0, n)
+                total += n
+            }
+            out.toByteArray()
+        }
+    }
 
     /** File size in bytes via a single stat shell call. */
     fun fileSize(path: String): Long = runCatching {

@@ -59,6 +59,7 @@ private val NavKey.wallpaperPage: Int?
         -> WallpaperConfig.PAGE_MODULE
 
         is Route.FileManager,
+        is Route.InstalledApps,
         is Route.Terminal,
         -> WallpaperConfig.PAGE_PLUGIN
 

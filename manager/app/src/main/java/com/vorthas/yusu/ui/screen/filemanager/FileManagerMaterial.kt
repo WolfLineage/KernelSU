@@ -157,6 +157,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vorthas.yusu.R
 import com.vorthas.yusu.data.filemanager.ArchiveOperations
 import com.vorthas.yusu.data.filemanager.CompressFormat
@@ -166,8 +167,11 @@ import com.vorthas.yusu.data.filemanager.FileManagerRepository
 import com.vorthas.yusu.data.filemanager.FileViewerRepository
 import com.vorthas.yusu.data.filemanager.Bookmark
 import com.vorthas.yusu.data.filemanager.ExecutionPreferenceRepository
+import com.vorthas.yusu.data.filemanager.InstalledPackageIndex
+import com.vorthas.yusu.data.filemanager.PackageIconResolver
 import com.vorthas.yusu.ui.LocalUiMode
 import com.vorthas.yusu.ui.UiMode
+import com.vorthas.yusu.ui.screen.texteditor.MtOpenWithDialog
 import com.vorthas.yusu.ui.screen.terminal.INTERACTIVE_SU_PREFIX
 import com.vorthas.yusu.ui.screen.terminal.PIPE_EXEC_PREFIX
 import com.vorthas.yusu.ui.screen.terminal.PIPE_EXEC_ROOT_PREFIX
@@ -304,7 +308,7 @@ private fun mtTileIcon(entry: FileEntry): androidx.compose.ui.graphics.vector.Im
     }
 }
 
-private fun isElfFile(path: String): Boolean = if (path.contains('\u0000')) false else runCatching {
+internal fun isElfFile(path: String): Boolean = if (path.contains('\u0000')) false else runCatching {
     FileManagerRepository.readHeader(path).contentEquals(
         byteArrayOf(0x7F, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte())
     )
@@ -344,11 +348,16 @@ internal fun dialogText(): Color = when (LocalUiMode.current) {
 }
 
 /**
- * MT-style top-left menu: a compact "本地" section with the two paths users jump to
- * most often. The "工具" section is intentionally omitted for now.
+ * MT2-style top-left menu: "本地" section with quick storage roots and "工具" section
+ * with "安装包提取" (installed user & system apps viewer/manager).
  */
 @Composable
-internal fun FileManagerMenuDialog(onDismiss: () -> Unit, onNavigate: (String) -> Unit) {
+internal fun FileManagerMenuDialog(
+    onDismiss: () -> Unit,
+    onNavigate: (String) -> Unit,
+    showTools: Boolean = true,
+    onOpenInstalledApps: () -> Unit = {},
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = dialogSurface(),
@@ -376,6 +385,25 @@ internal fun FileManagerMenuDialog(onDismiss: () -> Unit, onNavigate: (String) -
                     path = "/storage/emulated/0",
                     onClick = { onNavigate("/storage/emulated/0") },
                 )
+                if (showTools) {
+                    HorizontalDivider(
+                        color = toolMutedColor().copy(alpha = 0.16f),
+                        modifier = Modifier.padding(vertical = 6.dp),
+                    )
+                    Text(
+                        "工具",
+                        color = toolPrimaryColor(),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(vertical = 6.dp),
+                    )
+                    MenuPathRow(
+                        icon = Icons.Filled.Android,
+                        label = "安装包提取",
+                        path = "查看与管理已安装应用、系统应用",
+                        onClick = onOpenInstalledApps,
+                    )
+                }
             }
         },
         confirmButton = {},
@@ -864,6 +892,11 @@ internal fun FileManagerScreenMaterial(
                 actions.onNavigate(state.activePane, path)
                 menuOpen = false
             },
+            showTools = !state.pickMode,
+            onOpenInstalledApps = {
+                menuOpen = false
+                actions.onOpenInstalledApps()
+            },
         )
     }
 
@@ -881,9 +914,8 @@ internal fun FileManagerScreenMaterial(
                     SearchFileTapAction.PICK_FILE,
                     SearchFileTapAction.OPEN_FILE -> actions.onOpenEditor(path)
                     SearchFileTapAction.NAVIGATE_PARENT ->
-                        // Jump to the parent so the file is opened through its full
-                        // install/execute dialog instead of a viewer.
-                        actions.onNavigate(state.activePane, FileManagerRepository.parent(path))
+                        // Reveal in parent so the file is highlighted and ready for its dialog.
+                        actions.onReveal(state.activePane, path)
                 }
             },
         )
@@ -992,23 +1024,9 @@ internal fun PaneMaterial(
     var renameInput by remember { mutableStateOf("") }
     var pathDialog by remember { mutableStateOf(false) }
     var swipeAnchor by remember { mutableIntStateOf(-1) }
-    // APK install dialog (MT-style): tap or long-press an .apk to open it.
-    var apkTarget by remember { mutableStateOf<String?>(null) }
-    var apkInfo by remember { mutableStateOf<FileManagerRepository.ApkInfo?>(null) }
-    var apkInfoLoading by remember { mutableStateOf(false) }
+    var openWithTarget by remember { mutableStateOf<String?>(null) }
+    val packageIndex by PackageIconResolver.index.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    LaunchedEffect(apkTarget) {
-        val path = apkTarget
-        if (path == null) {
-            apkInfo = null
-        } else {
-            apkInfoLoading = true
-            apkInfo = withContext(Dispatchers.IO) {
-                FileManagerRepository.apkInfo(path, context.cacheDir, context.packageManager)
-            }
-            apkInfoLoading = false
-        }
-    }
     // Folder search (MT-style): find under the pane's current directory.
     var searchOpen by remember { mutableStateOf(false) }
     var searchInput by remember { mutableStateOf("") }
@@ -1219,6 +1237,8 @@ internal fun PaneMaterial(
             ) { rowIndex, entry ->
                 FileRowMaterial(
                     entry = entry,
+                    parentPath = pane.path,
+                    packageIndex = packageIndex,
                     rowIndex = rowIndex,
                     paneIndex = index,
                     selected = entry.path in pane.selected,
@@ -1227,7 +1247,6 @@ internal fun PaneMaterial(
                     pickMode = state.pickMode,
                     actions = actions,
                     onScript = { path -> scriptTarget = path to isElfFile(path) },
-                    onApk = { path -> apkTarget = path },
                     onContext = { contextPath = it },
                     onSwipe = { target ->
                         if (swipeAnchor < 0) {
@@ -1299,7 +1318,7 @@ internal fun PaneMaterial(
                                     deleteTarget = path; contextPath = null
                                 },
                                 MtCtx(Icons.Filled.MoreVert, "打开方式...", enabled = true) {
-                                    actions.onOpenEditor(path); contextPath = null
+                                    openWithTarget = path; contextPath = null
                                 },
                             )
                         } else {
@@ -1355,7 +1374,7 @@ internal fun PaneMaterial(
                                     actions.onExtractHere(); contextPath = null
                                 },
                                 MtCtx(Icons.Filled.MoreVert, "打开方式...", enabled = true) {
-                                    actions.onOpenEditor(path); contextPath = null
+                                    openWithTarget = path; contextPath = null
                                 },
                                 MtCtx(Icons.Filled.Share, "分享", enabled = true) {
                                     val candidates = if (wasSelected) pane.selected.toList() else listOf(path)
@@ -1391,9 +1410,11 @@ internal fun PaneMaterial(
                             )
                         }
                         if (!inArchive && FileManagerRepository.isApkPath(path)) {
+                            rows.add(0, MtCtx(Icons.Filled.FolderZip, "浏览安装包", enabled = true) {
+                                actions.onBrowseArchive(index, path); contextPath = null
+                            })
                             rows.add(0, MtCtx(Icons.Filled.Android, "安装 APK", enabled = true) {
-                                if (!wasSelected) actions.onSelectOnly(index, path)
-                                actions.onInstallApk(path); contextPath = null
+                                actions.onOpenEditor(path); contextPath = null
                             })
                         }
                         rows.chunked(2).forEach { pair ->
@@ -1465,55 +1486,16 @@ internal fun PaneMaterial(
             )
         }
 
-        apkTarget?.let { path ->
-            // MT-style APK dialog: package info + root install + extract.
-            AlertDialog(
-                onDismissRequest = { apkTarget = null },
-                containerColor = dialogSurface(),
-                titleContentColor = dialogText(),
-                textContentColor = dialogText(),
-                title = { Text(path.substringAfterLast('/')) },
-                text = {
-                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                        if (apkInfoLoading) {
-                            Text("正在读取 APK 信息…", style = MaterialTheme.typography.bodySmall, color = dialogText())
-                        } else {
-                            val info = apkInfo
-                            if (info != null) {
-                                Text("应用：${info.label}", style = MaterialTheme.typography.bodyMedium, color = dialogText())
-                                Text("包名：${info.packageName}", style = MaterialTheme.typography.bodySmall, color = dialogText())
-                                Text(
-                                    "版本：${info.versionName} (${info.versionCode})",
-                                    style = MaterialTheme.typography.bodySmall, color = dialogText(),
-                                )
-                            } else {
-                                Text(
-                                    "无法解析 APK 信息，仍可尝试安装。",
-                                    style = MaterialTheme.typography.bodySmall, color = dialogText(),
-                                )
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        actions.onInstallApk(path)
-                        apkTarget = null
-                    }) { Text("安装") }
-                },
-                dismissButton = {
-                    Row {
-                        TextButton(onClick = {
-                            if (!pane.selected.contains(path)) actions.onSelectOnly(index, path)
-                            actions.onExtract()
-                            apkTarget = null
-                        }) { Text("解压到对面") }
-                        TextButton(onClick = {
-                            if (!pane.selected.contains(path)) actions.onSelectOnly(index, path)
-                            actions.onExtractHere()
-                            apkTarget = null
-                        }) { Text("解压到当前") }
-                        TextButton(onClick = { apkTarget = null }) { Text(stringResource(android.R.string.cancel)) }
+        openWithTarget?.let { targetPath ->
+            MtOpenWithDialog(
+                fileName = ArchiveOperations.displayEntryName(targetPath),
+                onDismiss = { openWithTarget = null },
+                onAction = { choice ->
+                    openWithTarget = null
+                    if (choice == "script" && FileViewerRepository.parseArchiveVirtual(targetPath) == null) {
+                        scriptTarget = targetPath to isElfFile(targetPath)
+                    } else if (choice != "type") {
+                        actions.onOpenAs(index, targetPath, choice)
                     }
                 },
             )
@@ -1835,6 +1817,8 @@ private fun ParentRow(index: Int, selectionMode: Boolean, actions: FileManagerAc
 @Composable
 private fun FileRowMaterial(
     entry: FileEntry,
+    parentPath: String,
+    packageIndex: InstalledPackageIndex,
     rowIndex: Int,
     paneIndex: Int,
     selected: Boolean,
@@ -1843,7 +1827,6 @@ private fun FileRowMaterial(
     pickMode: Boolean,
     actions: FileManagerActions,
     onScript: (String) -> Unit,
-    onApk: (String) -> Unit,
     onContext: (String) -> Unit,
     onSwipe: (Int) -> Unit,
     onClearAnchor: () -> Unit,
@@ -1923,19 +1906,13 @@ private fun FileRowMaterial(
                 )
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         ) {
-            Box(
-                Modifier
-                    .size(34.dp)
-                    .background(mtTileColor(entry), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = mtTileIcon(entry),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            FileEntryTileIcon(
+                entry = entry,
+                parentPath = parentPath,
+                packageIndex = packageIndex,
+                tileColor = mtTileColor(entry),
+                fallbackIcon = mtTileIcon(entry),
+            )
             Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(entry.name, style = MaterialTheme.typography.bodyMedium, color = toolTextColor())
