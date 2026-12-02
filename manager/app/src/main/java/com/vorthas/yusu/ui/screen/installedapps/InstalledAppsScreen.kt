@@ -279,7 +279,7 @@ fun InstalledAppsScreen(targetDir: String? = null) {
                     WallpaperChromeZone(edge = ChromeEdge.Top) {
                         MiuixTopAppBar(
                             color = if (wpTokens != null) Color.Transparent else appScreenSurface(),
-                            title = "安装包提取",
+                            title = "已安装应用",
                             navigationIcon = {
                                 IconButton(onClick = onBack) {
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = appTextColor())
@@ -298,7 +298,7 @@ fun InstalledAppsScreen(targetDir: String? = null) {
                 topBar = {
                     WallpaperChromeZone(edge = ChromeEdge.Top) {
                         TopAppBar(
-                            title = { Text("安装包提取") },
+                            title = { Text("已安装应用") },
                             navigationIcon = {
                                 IconButton(onClick = onBack) {
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")

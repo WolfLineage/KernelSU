@@ -80,7 +80,7 @@ fun checkNewVersion(): LatestVersionInfo {
                         continue
                     }
 
-                    // Match both YuSU_3.5.4_35353-release.apk and YuSU_v3.5.4_35353-release.apk
+                    // Match both YuSU_3.5.5_35355-release.apk and YuSU_v3.5.5_35355-release.apk
                     val regex = Regex("^YuSU_v?(.+?)_(\\d+)-")
                     val matchResult = regex.find(name) ?: continue
                     val versionCode = matchResult.groupValues[2].toInt()

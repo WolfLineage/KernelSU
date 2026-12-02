@@ -349,7 +349,7 @@ internal fun dialogText(): Color = when (LocalUiMode.current) {
 
 /**
  * MT2-style top-left menu: "本地" section with quick storage roots and "工具" section
- * with "安装包提取" (installed user & system apps viewer/manager).
+ * with "已安装应用" (installed user & system apps viewer/manager).
  */
 @Composable
 internal fun FileManagerMenuDialog(
@@ -399,7 +399,7 @@ internal fun FileManagerMenuDialog(
                     )
                     MenuPathRow(
                         icon = Icons.Filled.Android,
-                        label = "安装包提取",
+                        label = "已安装应用",
                         path = "查看与管理已安装应用、系统应用",
                         onClick = onOpenInstalledApps,
                     )
@@ -454,7 +454,8 @@ internal fun BookmarksDialog(state: FileManagerUiState, actions: FileManagerActi
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 
     AlertDialog(
-        onDismissRequest = {},
+        // Match every other menu: tapping the scrim or pressing back closes it.
+        onDismissRequest = actions.onHideBookmarks,
         containerColor = dialogSurface(),
         titleContentColor = dialogText(),
         textContentColor = dialogText(),
@@ -1982,6 +1983,9 @@ internal fun SearchDialog(
     var results by remember { mutableStateOf<List<FileManagerRepository.SearchResult>?>(null) }
     var searching by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // Same installed-package snapshot the file list uses, so app-container folders
+    // and APK hits keep their real icons here as well.
+    val packageIndex by PackageIconResolver.index.collectAsStateWithLifecycle()
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = dialogSurface(),
@@ -2018,14 +2022,11 @@ internal fun SearchDialog(
                                 .verticalScroll(rememberScrollState()),
                         ) {
                             list.forEach { hit ->
-                                // The hit's type is pre-resolved by search(), so the click
-                                // handler is fully synchronous — dismissing the dialog right
-                                // after the tap can no longer cancel the navigation (the
-                                // coroutine-scope race behind "点击有时不跳转").
-                                ContextItem(
-                                    if (hit.isDir) "[文件夹] ${hit.path.substringAfterLast('/')}"
-                                    else hit.path.substringAfterLast('/'),
-                                ) {
+                                SearchResultRow(hit, packageIndex) {
+                                    // The hit's type is pre-resolved by search(), so the click
+                                    // handler is fully synchronous — dismissing the dialog right
+                                    // after the tap can no longer cancel the navigation (the
+                                    // coroutine-scope race behind "点击有时不跳转").
                                     if (hit.isDir) onNavigate(hit.path) else onOpenFile(hit.path)
                                     onDismiss()
                                 }
@@ -2053,6 +2054,60 @@ internal fun SearchDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
         },
     )
+}
+
+/** Bookmark-style search hit: type/app icon, name on top, full path below. */
+@Composable
+private fun SearchResultRow(
+    hit: FileManagerRepository.SearchResult,
+    packageIndex: InstalledPackageIndex,
+    onClick: () -> Unit,
+) {
+    val name = hit.path.substringAfterLast('/')
+    val parent = hit.path.substringBeforeLast('/')
+    val entry = remember(hit.path, hit.isDir) {
+        FileEntry(
+            path = hit.path,
+            name = name,
+            isDirectory = hit.isDir,
+            size = 0L,
+            lastModified = 0L,
+            mode = "",
+        )
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FileEntryTileIcon(
+            entry = entry,
+            parentPath = parent,
+            packageIndex = packageIndex,
+            tileColor = mtTileColor(entry),
+            fallbackIcon = mtTileIcon(entry),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                name,
+                color = dialogText(),
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                hit.path,
+                color = toolMutedColor(),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 @Composable
