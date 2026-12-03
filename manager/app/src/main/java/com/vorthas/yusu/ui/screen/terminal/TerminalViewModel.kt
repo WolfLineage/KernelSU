@@ -29,14 +29,20 @@ class TerminalViewModel : ViewModel() {
     )
 
     private val sessions = Collections.synchronizedList(mutableListOf<Session>())
-    private var pendingStartPath: String? = null
+    private var defaultStartPath: String = DEFAULT_START_PATH
+    private var initialCommandDispatched = false
 
     private fun String.shellQuote(): String = "'" + replace("'", "'\\''") + "'"
 
-    /** Keep at least one interactive session, like MT Manager's terminal. */
-    fun connect(startPath: String? = null) {
-        pendingStartPath = startPath ?: DEFAULT_START_PATH
-        if (sessions.isEmpty()) newSession()
+    /** Keep at least one interactive session (or launch [initialCommand] immediately), like MT Manager. */
+    fun connect(startPath: String? = null, initialCommand: String? = null) {
+        defaultStartPath = startPath?.takeIf { it.isNotBlank() } ?: DEFAULT_START_PATH
+        if (!initialCommand.isNullOrBlank() && !initialCommandDispatched) {
+            initialCommandDispatched = true
+            runCommand(initialCommand)
+        } else if (sessions.isEmpty()) {
+            newSession()
+        }
     }
 
     private fun nextFreeId(): Long {
@@ -56,8 +62,7 @@ class TerminalViewModel : ViewModel() {
             }
             if (victim != null) finishSession(victim.id)
         }
-        val startPath = if (command == null) pendingStartPath else null
-        if (command == null) pendingStartPath = null
+        val startPath = if (command == null) defaultStartPath else null
         val id = nextFreeId()
         val emulator = TerminalEmulator(COLUMNS) { publishFrame(id) }
         val pipe = parsePipeCommand(command)

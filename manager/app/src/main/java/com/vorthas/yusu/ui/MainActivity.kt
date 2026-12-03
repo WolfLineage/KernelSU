@@ -471,7 +471,13 @@ class MainActivity : ComponentActivity() {
                             entry<Route.FileManager>(swipeDismiss = swipeDismiss) { key ->
                                 secondaryEntryHost(key) {
                                     if (uiState.enableFileManager) {
-                                        FileManagerScreen(initialPath = key.initialPath, requestId = key.requestId)
+                                        FileManagerScreen(
+                                            initialPath = key.initialPath,
+                                            requestId = key.requestId,
+                                            onRunScript = { command ->
+                                                navigator.push(Route.Terminal(initialCommand = command))
+                                            },
+                                        )
                                     } else {
                                         DisabledFeaturePage()
                                     }
@@ -488,10 +494,14 @@ class MainActivity : ComponentActivity() {
                             }
                             entry<Route.Terminal>(swipeDismiss = swipeDismiss) { key ->
                                 secondaryEntryHost(key) {
-                                    if (uiState.enableTerminal) TerminalPage(key.path) else DisabledFeaturePage()
+                                    if (uiState.enableFileManager) {
+                                        TerminalPage(startPath = key.path, initialCommand = key.initialCommand)
+                                    } else {
+                                        DisabledFeaturePage()
+                                    }
                                 }
                             }
-                            entry<Route.TextEditor>(swipeDismiss = swipeDismiss) { key ->
+                            entry<Route.TextEditor>(swipeDismiss = NavSwipeDirection.None) { key ->
                                 secondaryEntryHost(key) {
                                     if (uiState.enableFileManager) {
                                         TextEditorPage(key.path, key.openAs, key.displayName)
@@ -736,33 +746,14 @@ fun MainScreen(
                                     pickMode = pickMode,
                                     onPick = onPick,
                                     onRunScript = { command ->
-                                        if (enableTerminal) {
-                                            mainPagerState.animateToPage(4)
-                                            com.vorthas.yusu.ui.screen.terminal.TerminalCommandBus.send(command)
-                                        } else {
-                                            Toast.makeText(
-                                                context,
-                                                R.string.feature_disabled_hint,
-                                                Toast.LENGTH_SHORT,
-                                            ).show()
-                                        }
+                                        navController.push(Route.Terminal(initialCommand = command))
                                     },
                                 )
                             } else {
                                 DisabledFeaturePage()
                             }
                         }
-                        4 -> if (contentReady || isCurrentPage) {
-                            if (enableTerminal) {
-                                TerminalPage(
-                                    bottomPadding = bottomInnerPadding,
-                                    isVisible = isCurrentPage,
-                                )
-                            } else {
-                                DisabledFeaturePage()
-                            }
-                        }
-                        5 -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
+                        4 -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
                     }
                 }
             }

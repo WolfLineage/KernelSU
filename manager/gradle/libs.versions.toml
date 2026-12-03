@@ -25,6 +25,7 @@ appiconloader = "1.5.0"
 commons-compress = "1.28.0"
 coil = "2.7.0"
 json = "20240303"
+sora-editor = "0.24.7"
 
 [plugins]
 agp-app = { id = "com.android.application", version.ref = "agp" }
@@ -94,3 +95,5 @@ appiconloader = { module = "me.zhanghai.android.appiconloader:appiconloader", ve
 commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commons-compress" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 org-json = { module = "org.json:json", version.ref = "json" }
+sora-editor-bom = { group = "io.github.rosemoe", name = "editor-bom", version.ref = "sora-editor" }
+sora-editor = { group = "io.github.rosemoe", name = "editor" }

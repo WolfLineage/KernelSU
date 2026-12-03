@@ -18,10 +18,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import com.vorthas.yusu.data.filemanager.FileTypeClassifier
 import com.vorthas.yusu.ui.screen.texteditor.MtColors
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -62,7 +64,12 @@ import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
@@ -131,6 +138,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
@@ -171,7 +179,9 @@ import com.vorthas.yusu.data.filemanager.InstalledPackageIndex
 import com.vorthas.yusu.data.filemanager.PackageIconResolver
 import com.vorthas.yusu.ui.LocalUiMode
 import com.vorthas.yusu.ui.UiMode
+import com.vorthas.yusu.ui.screen.texteditor.MtOpenHelpDialog
 import com.vorthas.yusu.ui.screen.texteditor.MtOpenWithDialog
+import com.vorthas.yusu.ui.screen.texteditor.MtTypeDialog
 import com.vorthas.yusu.ui.screen.terminal.INTERACTIVE_SU_PREFIX
 import com.vorthas.yusu.ui.screen.terminal.PIPE_EXEC_PREFIX
 import com.vorthas.yusu.ui.screen.terminal.PIPE_EXEC_ROOT_PREFIX
@@ -270,41 +280,31 @@ private fun launchShare(context: Context, paths: List<String>, uris: List<Uri>) 
     }
 }
 
-/** MT Manager type-tile colours, sampled from its file list (grey folder, blue scripts, ...). */
-private fun mtTileColor(entry: FileEntry): Color {
-    if (entry.isDirectory) return Color(0xFF4A4A4A)
-    val name = entry.name.lowercase()
-    return when {
-        name.endsWith(".apk") || name.endsWith(".apks") -> Color(0xFF3AA83A)
-        name.endsWith(".sh") || name.endsWith(".bash") || name.endsWith(".py") ||
-            name.endsWith(".js") || name.endsWith(".lua") -> Color(0xFF3F72D6)
-        name.endsWith(".json") || name.endsWith(".xml") -> Color(0xFF1976D2)
-        name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg") ||
-            name.endsWith(".gif") || name.endsWith(".webp") -> Color(0xFF26A69A)
-        name.endsWith(".zip") || name.endsWith(".rar") || name.endsWith(".7z") ||
-            name.endsWith(".tar") || name.endsWith(".gz") -> Color(0xFF9C6B3F)
-        name.endsWith(".mp3") || name.endsWith(".wav") || name.endsWith(".flac") -> Color(0xFFD32F2F)
-        name.endsWith(".mp4") || name.endsWith(".mkv") || name.endsWith(".avi") -> Color(0xFFEF6C00)
-        name.endsWith(".pdf") -> Color(0xFFC62828)
-        else -> Color(0xFF607D8B)
-    }
-}
+/** MT Manager type-tile colours, shared with the archive browser. */
+private fun mtTileColor(entry: FileEntry): Color =
+    FileTypeClassifier.tintFor(FileTypeClassifier.of(entry.name, entry.isDirectory))
 
+/** Dedicated icon per category; `.txt`, `.log`, `.md` no longer use the generic file tile. */
 private fun mtTileIcon(entry: FileEntry): androidx.compose.ui.graphics.vector.ImageVector {
-    val name = entry.name.lowercase()
-    return when {
-        entry.isDirectory -> Icons.Filled.Folder
-        isApkEntry(entry) -> Icons.Filled.Android
-        name.endsWith(".zip") || name.endsWith(".rar") || name.endsWith(".7z") ||
-            name.endsWith(".tar") || name.endsWith(".gz") -> Icons.Filled.FolderZip
-        name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg") ||
-            name.endsWith(".gif") || name.endsWith(".webp") -> Icons.Filled.Image
-        name.endsWith(".mp3") || name.endsWith(".wav") || name.endsWith(".flac") -> Icons.Filled.MusicNote
-        name.endsWith(".mp4") || name.endsWith(".mkv") || name.endsWith(".avi") -> Icons.Filled.VideoLibrary
-        name.endsWith(".pdf") -> Icons.Filled.PictureAsPdf
-        name.endsWith(".sh") || name.endsWith(".bash") || name.endsWith(".py") ||
-            name.endsWith(".js") -> Icons.Filled.Terminal
-        else -> Icons.AutoMirrored.Filled.InsertDriveFile
+    val category = if (isApkEntry(entry)) FileTypeClassifier.Category.APK
+    else FileTypeClassifier.of(entry.name, entry.isDirectory)
+    return when (category) {
+        FileTypeClassifier.Category.FOLDER -> Icons.Filled.Folder
+        FileTypeClassifier.Category.APK -> Icons.Filled.Android
+        FileTypeClassifier.Category.ARCHIVE -> Icons.Filled.FolderZip
+        FileTypeClassifier.Category.IMAGE -> Icons.Filled.Image
+        FileTypeClassifier.Category.AUDIO -> Icons.Filled.MusicNote
+        FileTypeClassifier.Category.VIDEO -> Icons.Filled.VideoLibrary
+        FileTypeClassifier.Category.PDF -> Icons.Filled.PictureAsPdf
+        FileTypeClassifier.Category.DOCUMENT -> Icons.Filled.Description
+        FileTypeClassifier.Category.SHEET -> Icons.Filled.TableChart
+        FileTypeClassifier.Category.SLIDES -> Icons.Filled.Slideshow
+        FileTypeClassifier.Category.TEXT -> Icons.Filled.TextFields
+        FileTypeClassifier.Category.CODE -> Icons.Filled.Code
+        FileTypeClassifier.Category.DATA -> Icons.Filled.Storage
+        FileTypeClassifier.Category.FONT -> Icons.Filled.FontDownload
+        FileTypeClassifier.Category.SCRIPT -> Icons.Filled.Terminal
+        FileTypeClassifier.Category.OTHER -> Icons.AutoMirrored.Filled.InsertDriveFile
     }
 }
 
@@ -357,7 +357,16 @@ internal fun FileManagerMenuDialog(
     onNavigate: (String) -> Unit,
     showTools: Boolean = true,
     onOpenInstalledApps: () -> Unit = {},
+    onOpenTerminal: () -> Unit = {},
 ) {
+    var rootStats by remember { mutableStateOf<FileManagerRepository.StorageStats?>(null) }
+    var internalStats by remember { mutableStateOf<FileManagerRepository.StorageStats?>(null) }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            rootStats = FileManagerRepository.storageStats("/")
+            internalStats = FileManagerRepository.storageStats("/storage/emulated/0")
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = dialogSurface(),
@@ -371,31 +380,40 @@ internal fun FileManagerMenuDialog(
                     color = toolPrimaryColor(),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(vertical = 6.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
-                MenuPathRow(
+                StorageMenuCard(
                     icon = Icons.Filled.FolderOpen,
                     label = "根目录",
                     path = "/",
+                    stats = rootStats,
                     onClick = { onNavigate("/") },
                 )
-                MenuPathRow(
+                Spacer(Modifier.height(8.dp))
+                StorageMenuCard(
                     icon = Icons.Filled.Home,
                     label = "内部存储",
                     path = "/storage/emulated/0",
+                    stats = internalStats,
                     onClick = { onNavigate("/storage/emulated/0") },
                 )
                 if (showTools) {
                     HorizontalDivider(
                         color = toolMutedColor().copy(alpha = 0.16f),
-                        modifier = Modifier.padding(vertical = 6.dp),
+                        modifier = Modifier.padding(vertical = 10.dp),
                     )
                     Text(
                         "工具",
                         color = toolPrimaryColor(),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(vertical = 6.dp),
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                    MenuPathRow(
+                        icon = Icons.Filled.Terminal,
+                        label = "终端",
+                        path = "打开本地终端命令行会话",
+                        onClick = onOpenTerminal,
                     )
                     MenuPathRow(
                         icon = Icons.Filled.Android,
@@ -409,6 +427,119 @@ internal fun FileManagerMenuDialog(
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
     )
+}
+
+/** MT2-style storage tile with icon badge, usage progress bar, and formatted capacity readout. */
+@Composable
+private fun StorageMenuCard(
+    icon: ImageVector,
+    label: String,
+    path: String,
+    stats: FileManagerRepository.StorageStats?,
+    onClick: () -> Unit,
+) {
+    val primary = toolPrimaryColor()
+    val muted = toolMutedColor()
+    val cardBg = dialogText().copy(alpha = 0.06f)
+    val animatedFraction by animateFloatAsState(
+        targetValue = stats?.fraction ?: 0f,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "storage_bar_$path",
+    )
+    val barColor = when {
+        stats == null -> primary
+        stats.fraction >= 0.95f -> Color(0xFFEF5350)
+        stats.fraction >= 0.85f -> Color(0xFFFFA726)
+        else -> primary
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(cardBg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(primary.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = primary, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = label,
+                    color = dialogText(),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+                if (stats != null) {
+                    val percent = (stats.fraction * 100f).roundToInt()
+                    Text(
+                        text = "$percent%",
+                        color = barColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(muted.copy(alpha = 0.2f)),
+            ) {
+                if (animatedFraction > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(animatedFraction)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(barColor),
+                    )
+                }
+            }
+            Spacer(Modifier.height(5.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = path,
+                    color = muted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (stats != null) {
+                        "${FileManagerRepository.formatSize(stats.usedBytes)} / ${FileManagerRepository.formatSize(stats.totalBytes)}"
+                    } else {
+                        "读取中…"
+                    },
+                    color = muted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -860,7 +991,7 @@ internal fun FileManagerScreenMaterial(
                 .padding(bottom = if (bottomPadding == Dp.Unspecified) 0.dp else bottomPadding)
                 .fillMaxSize(),
         ) {
-            BoxWithConstraints(modifier = Modifier.weight(1f)) {
+            BoxWithConstraints(modifier = Modifier.weight(1f).clipToBounds().zIndex(0f)) {
                 val compact = maxWidth < 600.dp
                 Row(
                     modifier = Modifier
@@ -897,6 +1028,10 @@ internal fun FileManagerScreenMaterial(
             onOpenInstalledApps = {
                 menuOpen = false
                 actions.onOpenInstalledApps()
+            },
+            onOpenTerminal = {
+                menuOpen = false
+                actions.onOpenTerminal()
             },
         )
     }
@@ -1026,6 +1161,8 @@ internal fun PaneMaterial(
     var pathDialog by remember { mutableStateOf(false) }
     var swipeAnchor by remember { mutableIntStateOf(-1) }
     var openWithTarget by remember { mutableStateOf<String?>(null) }
+    var openWithHelp by remember { mutableStateOf(false) }
+    var openWithType by remember { mutableStateOf(false) }
     val packageIndex by PackageIconResolver.index.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // Folder search (MT-style): find under the pane's current directory.
@@ -1127,7 +1264,7 @@ internal fun PaneMaterial(
                 }
             },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 10.dp)) {
             Text(
                 text = ArchiveOperations.formatDisplayPath(pane.path),
                 maxLines = 1,
@@ -1136,11 +1273,8 @@ internal fun PaneMaterial(
                 color = toolTextColor(),
                 modifier = Modifier
                     .weight(1f)
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(toolSurfaceColor())
                     .clickable { pathDialog = true }
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                    .padding(horizontal = 2.dp, vertical = 6.dp),
             )
         }
         // MT-style smooth refresh feedback: cross-fade the status text instead of
@@ -1208,7 +1342,7 @@ internal fun PaneMaterial(
                 revealBlur.animateTo(0f, tween(240, easing = LinearOutSlowInEasing))
             }
         }
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -1499,6 +1633,22 @@ internal fun PaneMaterial(
                         actions.onOpenAs(index, targetPath, choice)
                     }
                 },
+                onHelp = { openWithTarget = null; openWithHelp = true },
+                onType = { openWithTarget = null; openWithType = true },
+                onUnsupported = { label ->
+                    Toast.makeText(context, "$label 暂未实现，可用「编辑文本」或「十六进制」查看", Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
+        if (openWithHelp) MtOpenHelpDialog(onDismiss = { openWithHelp = false })
+        if (openWithType) {
+            val target = openWithTarget.orEmpty()
+            MtTypeDialog(
+                fileName = target.substringAfterLast('/'),
+                sizeLabel = FileManagerRepository.formatSize(FileManagerRepository.fileSize(target)),
+                modeLabel = "文件管理 · 打开方式",
+                encodingLabel = "自动",
+                onDismiss = { openWithType = false },
             )
         }
 
@@ -1939,35 +2089,48 @@ internal fun ActionBarMaterial(
     showDialog: (DialogKind) -> Unit,
     onSearch: () -> Unit = {},
 ) {
-    val clipboard = state.clipboard
-    if (clipboard != null) {
-        Text(
-            text = stringResource(
-                if (clipboard.move) R.string.fm_clipboard_move else R.string.fm_clipboard_copy,
-                clipboard.paths.size,
-            ),
-            style = MaterialTheme.typography.labelSmall,
-            color = toolPrimaryColor(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { actions.onPaste() }
-                .padding(horizontal = 12.dp, vertical = 2.dp),
-        )
+    val wpTokens = LocalFolkWallpaperTokens.current
+    val barBg = when {
+        wpTokens != null -> Color.Transparent
+        LocalUiMode.current == UiMode.Miuix -> MiuixTheme.colorScheme.surface
+        else -> MaterialTheme.colorScheme.surface
     }
-    // MT Manager's file-manager action bar: back, forward, new, swap panes and up.
-    // Height (34dp), icon size and padding match the terminal's bottom action bar.
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(34.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
+            .zIndex(2f)
+            .background(barBg),
     ) {
-        ActionIcon(Icons.AutoMirrored.Filled.ArrowBack, "后退") { actions.onPaneBack(state.activePane) }
-        ActionIcon(Icons.AutoMirrored.Filled.ArrowForward, "前进") { actions.onPaneForward(state.activePane) }
-        ActionIcon(Icons.Filled.CreateNewFolder, "新建") { showDialog(DialogKind.NEW_FOLDER) }
-        ActionIcon(Icons.Filled.SwapHoriz, "交换窗格") { actions.onSwap() }
-        ActionIcon(Icons.Filled.ArrowUpward, "上级") { actions.onUp(state.activePane) }
+        val clipboard = state.clipboard
+        if (clipboard != null) {
+            Text(
+                text = stringResource(
+                    if (clipboard.move) R.string.fm_clipboard_move else R.string.fm_clipboard_copy,
+                    clipboard.paths.size,
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = toolPrimaryColor(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { actions.onPaste() }
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+            )
+        }
+        // MT Manager's file-manager action bar: back, forward, new, swap panes and up.
+        // Height (34dp), icon size and padding match the terminal's bottom action bar.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ActionIcon(Icons.AutoMirrored.Filled.ArrowBack, "后退") { actions.onPaneBack(state.activePane) }
+            ActionIcon(Icons.AutoMirrored.Filled.ArrowForward, "前进") { actions.onPaneForward(state.activePane) }
+            ActionIcon(Icons.Filled.CreateNewFolder, "新建") { showDialog(DialogKind.NEW_FOLDER) }
+            ActionIcon(Icons.Filled.SwapHoriz, "交换窗格") { actions.onSwap() }
+            ActionIcon(Icons.Filled.ArrowUpward, "上级") { actions.onUp(state.activePane) }
+        }
     }
 }
 

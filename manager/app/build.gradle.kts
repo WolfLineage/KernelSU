@@ -224,6 +224,9 @@ dependencies {
 
     implementation(libs.coil.compose)
 
+    implementation(platform(libs.sora.editor.bom))
+    implementation(libs.sora.editor)
+
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
 }

@@ -105,10 +105,6 @@ class WallpaperPageTest {
             wallpaperPageForMainIndex(BottomBarDestination.FileManager.ordinal),
         )
         assertEquals(
-            WallpaperConfig.PAGE_PLUGIN,
-            wallpaperPageForMainIndex(BottomBarDestination.Terminal.ordinal),
-        )
-        assertEquals(
             WallpaperConfig.PAGE_SETTINGS,
             wallpaperPageForMainIndex(BottomBarDestination.Setting.ordinal),
         )

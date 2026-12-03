@@ -289,9 +289,7 @@ private fun ThemePreviewContent(snapshot: ThemePreviewSnapshot, onBack: () -> Un
                                             ModulePager(bottomPadding, current)
                                         BottomBarDestination.Setting ->
                                             SettingPager(navigator, bottomPadding, current)
-                                        BottomBarDestination.FileManager,
-                                        BottomBarDestination.Terminal,
-                                        -> Unit
+                                        BottomBarDestination.FileManager -> Unit
                                     }
                                     PreviewTouchBlocker(onBack)
                                 }

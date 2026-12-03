@@ -181,15 +181,6 @@ fun SettingPagerMaterial(
                             checked = uiState.enableFileManager,
                             onCheckedChange = actions.onSetEnableFileManager
                         )
-                    },
-                    {
-                        SegmentedSwitchItem(
-                            icon = Icons.Filled.Terminal,
-                            title = stringResource(id = R.string.settings_terminal),
-                            summary = stringResource(id = R.string.settings_terminal_summary),
-                            checked = uiState.enableTerminal,
-                            onCheckedChange = actions.onSetEnableTerminal
-                        )
                     }
                 )
             )

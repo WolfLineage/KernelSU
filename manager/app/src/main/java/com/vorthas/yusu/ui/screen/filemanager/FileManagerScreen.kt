@@ -270,7 +270,7 @@ fun FileManagerScreen(
             }
         },
         onOpenTerminal = {
-            navigator.push(Route.Terminal(state.panes.getOrNull(state.activePane)?.path))
+            navigator.push(Route.Terminal())
         },
         onInstallApk = { path -> viewModel.installApk(path) },
         onMessageShown = viewModel::messageShown,

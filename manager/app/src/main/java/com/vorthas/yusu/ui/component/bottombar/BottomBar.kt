@@ -130,12 +130,11 @@ internal data class VisibleDestination(
 /** Keep the original page indices while hiding optional destinations. */
 internal fun visibleDestinations(
     enableFileManager: Boolean,
-    enableTerminal: Boolean,
+    enableTerminal: Boolean = false,
 ): List<VisibleDestination> = BottomBarDestination.entries
     .filter {
         when (it) {
             BottomBarDestination.FileManager -> enableFileManager
-            BottomBarDestination.Terminal -> enableTerminal
             else -> true
         }
     }

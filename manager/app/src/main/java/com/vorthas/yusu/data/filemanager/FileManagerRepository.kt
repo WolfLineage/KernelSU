@@ -11,8 +11,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
+import java.nio.charset.Charset
 import java.util.Locale
 
 /** A single row in a file-manager pane. */
@@ -681,36 +680,10 @@ sealed class InstallResult {
     private fun ByteArray.asciiAt(index: Int, value: String): Boolean =
         size >= index + value.length && value.indices.all { this[index + it].toInt().toChar() == value[it] }
 
-    private fun sanitizeText(text: String): String {
-        val needsWork = text.any {
-            (it.code < 0x20 && it != '\n' && it != '\r' && it != '\t') || it.code == 0x7F
-        }
-        if (!needsWork) return text
-        val result = StringBuilder(text.length)
-        for (char in text) {
-            result.append(
-                if ((char.code < 0x20 && char != '\n' && char != '\r' && char != '\t') || char.code == 0x7F) {
-                    '\uFFFD'
-                } else {
-                    char
-                }
-            )
-        }
-        return result.toString()
-    }
-
     private fun decodePageText(bytes: ByteArray): String {
         if (bytes.isEmpty()) return ""
-        val (charset, skip) = when {
-            bytes.prefix(0xEF, 0xBB, 0xBF) -> Charsets.UTF_8 to 3
-            bytes.prefix(0xFF, 0xFE) -> Charsets.UTF_16LE to 2
-            bytes.prefix(0xFE, 0xFF) -> Charsets.UTF_16BE to 2
-            else -> Charsets.UTF_8 to 0
-        }
-        val decoder = charset.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPLACE)
-            .onUnmappableCharacter(CodingErrorAction.REPLACE)
-        return sanitizeText(decoder.decode(ByteBuffer.wrap(bytes, skip, bytes.size - skip)).toString())
+        val detected = TextEncoding.detect(bytes)
+        return TextEncoding.decodeAll(bytes, detected)
     }
 
     /**
@@ -743,8 +716,14 @@ sealed class InstallResult {
         return FilePage(start, total, bytes, if (kind == FileKind.TEXT) decodePageText(bytes) else "", kind)
     }
 
-    fun readText(path: String): String =
-        SuFileInputStream.open(rootFile(path)).bufferedReader(Charsets.UTF_8).use { it.readText() }
+    /**
+     * Read a small text file with the charset detected from its head. Callers may pass
+     * an explicit charset when the user overrides auto-detection in the editor.
+     */
+    fun readText(path: String, charset: Charset = Charsets.UTF_8, bomLength: Int = 0): String {
+        val bytes = SuFileInputStream.open(rootFile(path)).buffered().use { it.readBytes() }
+        return TextEncoding.decodeAll(bytes, TextEncoding.Detected(charset, "", bomLength))
+    }
 
     /** Read up to [maxBytes] raw bytes from [path] (used for bounded AXML/DEX decoding). */
     fun readBytesCapped(path: String, maxBytes: Int): ByteArray {
@@ -801,10 +780,27 @@ sealed class InstallResult {
             text
         }
 
-    fun writeText(path: String, text: String) {
+    fun writeText(path: String, text: String, charset: Charset = Charsets.UTF_8) {
         val file = File(path)
         file.parent?.let { rootFile(it).mkdirs() }
-        SuFileOutputStream.open(rootFile(path)).bufferedWriter(Charsets.UTF_8).use { it.write(text) }
+        SuFileOutputStream.open(rootFile(path)).bufferedWriter(charset).use { it.write(text) }
+    }
+
+    /** Open the fastest readable InputStream (direct File when permitted, else libsu root stream). */
+    fun openFastStream(path: String): InputStream {
+        val direct = File(path)
+        return if (direct.isFile && direct.canRead()) {
+            direct.inputStream()
+        } else {
+            SuFileInputStream.open(rootFile(path))
+        }
+    }
+
+    /** Open a root-capable OutputStream preserving existing inode permissions/SELinux context. */
+    fun openWriteStream(path: String): java.io.OutputStream {
+        val file = File(path)
+        file.parent?.let { rootFile(it).mkdirs() }
+        return SuFileOutputStream.open(rootFile(path))
     }
 
     fun mkdir(path: String): Boolean = runCatching { rootFile(path).mkdirs() }.getOrDefault(false)
@@ -1035,6 +1031,35 @@ sealed class InstallResult {
         if (normalized.startsWith('/')) return null
         val parts = normalized.split('/').filter { it.isNotEmpty() && it != "." && it != ".." }
         return if (parts.isEmpty()) null else parts.joinToString("/")
+    }
+
+    data class StorageStats(val usedBytes: Long, val totalBytes: Long) {
+        val availableBytes: Long get() = (totalBytes - usedBytes).coerceAtLeast(0L)
+        val fraction: Float get() = if (totalBytes > 0L) (usedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+    }
+
+    /** Query filesystem capacity for [path] via StatFs, falling back to root `df -k` when restricted. */
+    fun storageStats(path: String): StorageStats? {
+        runCatching {
+            val stat = android.os.StatFs(path)
+            val total = stat.totalBytes
+            val avail = stat.availableBytes
+            if (total > 0L) {
+                return StorageStats(usedBytes = (total - avail).coerceAtLeast(0L), totalBytes = total)
+            }
+        }
+        val result = runCatching { exec("df -k ${path.shellQuote()} | tail -n 1") }.getOrNull() ?: return null
+        val line = result.out.lastOrNull()?.trim().orEmpty()
+        val parts = line.split(Regex("\\s+"))
+        // Expected columns: Filesystem 1K-blocks Used Available Use% Mounted
+        if (parts.size >= 4) {
+            val totalKb = parts[1].toLongOrNull() ?: return null
+            val usedKb = parts[2].toLongOrNull() ?: return null
+            if (totalKb > 0L) {
+                return StorageStats(usedBytes = usedKb * 1024L, totalBytes = totalKb * 1024L)
+            }
+        }
+        return null
     }
 
     fun formatSize(size: Long): String = when {

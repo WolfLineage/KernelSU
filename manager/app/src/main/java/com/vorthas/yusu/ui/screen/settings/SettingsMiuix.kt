@@ -244,20 +244,6 @@ fun SettingPagerMiuix(
                             checked = uiState.enableFileManager,
                             onCheckedChange = actions.onSetEnableFileManager
                         )
-                        SwitchPreference(
-                            title = stringResource(id = R.string.settings_terminal),
-                            summary = stringResource(id = R.string.settings_terminal_summary),
-                            startAction = {
-                                Icon(
-                                    Icons.Rounded.Terminal,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                    contentDescription = stringResource(id = R.string.settings_terminal),
-                                    tint = colorScheme.onBackground
-                                )
-                            },
-                            checked = uiState.enableTerminal,
-                            onCheckedChange = actions.onSetEnableTerminal
-                        )
                     }
 
                     KsuIsValid {

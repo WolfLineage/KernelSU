@@ -123,7 +123,7 @@ sealed interface Route : NavKey, Parcelable {
 
     @Parcelize
     @Serializable
-    data class Terminal(val path: String? = null) : Route
+    data class Terminal(val path: String? = null, val initialCommand: String? = null) : Route
 
     @Parcelize
     @Serializable

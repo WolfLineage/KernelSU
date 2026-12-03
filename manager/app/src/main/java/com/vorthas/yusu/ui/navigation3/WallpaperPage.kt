@@ -22,10 +22,7 @@ fun wallpaperPageForDestination(destination: BottomBarDestination): Int = when (
     BottomBarDestination.Home -> WallpaperConfig.PAGE_HOME
     BottomBarDestination.SuperUser -> WallpaperConfig.PAGE_SUPERUSER
     BottomBarDestination.Module -> WallpaperConfig.PAGE_MODULE
-    BottomBarDestination.FileManager,
-    BottomBarDestination.Terminal,
-    -> WallpaperConfig.PAGE_PLUGIN
-
+    BottomBarDestination.FileManager -> WallpaperConfig.PAGE_PLUGIN
     BottomBarDestination.Setting -> WallpaperConfig.PAGE_SETTINGS
 }
 

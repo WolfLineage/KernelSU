@@ -23,11 +23,13 @@ class PipeExecutionTest {
     }
 
     @Test
-    fun scriptIsSourcedWithFdAndReadableArgZero() {
+    fun scriptIsSourcedWithFdAndRealPathArgZero() {
         val script = pipeLaunchScript(binary = false, root = true)
         assertTrue(script.contains("read -r __yusu_pipe_path"))
         assertTrue(script.contains(". /dev/fd/3"))
-        assertTrue(script.contains("/proc/self/fd/4"))
+        assertTrue(script.contains("\"\$__yusu_pipe_path\""))
+        assertTrue(!script.contains("/proc/self/fd/4"))
+        assertTrue(script.contains("cd \"\$(dirname \"\$__yusu_pipe_path\")\""))
         assertTrue(script.contains("PS1='\$PWD # '"))
         // No extra queued line: interactive scripts must own the PTY stdin.
         assertTrue(!script.contains("cat <"))

@@ -38,7 +38,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import com.vorthas.yusu.R
@@ -111,7 +113,7 @@ internal fun FileManagerScreenMiuix(
                 .padding(bottom = if (bottomPadding == Dp.Unspecified) 0.dp else bottomPadding)
                 .fillMaxSize(),
         ) {
-            BoxWithConstraints(modifier = Modifier.weight(1f)) {
+            BoxWithConstraints(modifier = Modifier.weight(1f).clipToBounds().zIndex(0f)) {
                 val compact = maxWidth < 600.dp
                 Row(modifier = Modifier.fillMaxSize()) {
                     PaneMaterial(state, actions, 0, Modifier.weight(1f), compact, onRunScript)
@@ -139,6 +141,10 @@ internal fun FileManagerScreenMiuix(
             onOpenInstalledApps = {
                 menuOpen = false
                 actions.onOpenInstalledApps()
+            },
+            onOpenTerminal = {
+                menuOpen = false
+                actions.onOpenTerminal()
             },
         )
     }

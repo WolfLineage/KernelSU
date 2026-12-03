@@ -245,13 +245,6 @@ enum class BottomBarDestination(
         Icons.Outlined.Folder,
         "FileManager",
     ),
-    Terminal(
-        R.string.terminal,
-        Icons.Rounded.Terminal,
-        Icons.Filled.Terminal,
-        Icons.Outlined.Terminal,
-        "Terminal",
-    ),
     Setting(R.string.settings, Icons.Rounded.Settings, Icons.Filled.Settings, Icons.Outlined.Settings, "Settings")
 }
 

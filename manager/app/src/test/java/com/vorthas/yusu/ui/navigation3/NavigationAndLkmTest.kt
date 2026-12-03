@@ -14,11 +14,10 @@ import org.junit.Test
 class NavigationAndLkmTest {
     @Test
     fun toolsAreNavigationDestinationsNotSettingsEntries() {
-        assertEquals(6, MainPagerConfig.PAGE_COUNT)
-        assertEquals(6, BottomBarDestination.entries.size)
+        assertEquals(5, MainPagerConfig.PAGE_COUNT)
+        assertEquals(5, BottomBarDestination.entries.size)
         assertEquals(3, BottomBarDestination.FileManager.ordinal)
-        assertEquals(4, BottomBarDestination.Terminal.ordinal)
-        assertEquals(5, BottomBarDestination.Setting.ordinal)
+        assertEquals(4, BottomBarDestination.Setting.ordinal)
     }
 
     @Test

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -122,7 +123,8 @@ import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
 @Composable
 private fun terminalBottomPadding(bottomPadding: Dp): Dp {
     val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-    val barBottom = if (bottomPadding == Dp.Unspecified) 0.dp else bottomPadding
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val barBottom = if (bottomPadding == Dp.Unspecified) navBottom else bottomPadding
     return maxOf(barBottom, imeBottom)
 }
 
@@ -192,6 +194,11 @@ internal fun TerminalScreenMiuix(
                     MiuixTopAppBar(
                         color = barColor,
                         title = stringResource(R.string.terminal),
+                        navigationIcon = {
+                            IconButton(onClick = actions.onBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = actionTint)
+                            }
+                        },
                         actions = {
                             IconButton(onClick = actions.onClear) {
                                 Icon(Icons.Filled.Delete, contentDescription = "清空", tint = actionTint)
@@ -762,19 +769,25 @@ private fun renderCells(
 @Composable
 fun TerminalPage(
     startPath: String? = null,
+    initialCommand: String? = null,
     bottomPadding: Dp = Dp.Unspecified,
     isVisible: Boolean = true,
 ) {
     val navigator = LocalNavigator.current
     val uiMode = LocalUiMode.current
     val context = LocalContext.current
-    val viewModel = viewModel<TerminalViewModel>()
+    val viewModel = viewModel<TerminalViewModel>(key = "terminal-${startPath.orEmpty()}-${initialCommand.orEmpty()}")
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) { viewModel.connect(startPath) }
+    LaunchedEffect(startPath, initialCommand) { viewModel.connect(startPath, initialCommand) }
     LaunchedEffect(Unit) {
         TerminalCommandBus.commands.collect { command ->
             viewModel.runCommand(command)
+        }
+    }
+    LaunchedEffect(Unit) {
+        TerminalCommandBus.executionClosed.collect {
+            navigator.pop()
         }
     }
     LaunchedEffect(state.message) {

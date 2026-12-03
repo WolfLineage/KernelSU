@@ -34,12 +34,15 @@ internal fun pipeLaunchScript(binary: Boolean, root: Boolean): String {
     val invoke = if (binary) {
         "chmod 755 \"\$__yusu_pipe_path\" 2>/dev/null; \"\$__yusu_pipe_path\""
     } else {
-        // fd 3 feeds the sourced script; fd 4 gives the script a readable $0.
-        "sh -c '(. /dev/fd/3)' /proc/self/fd/4 3< \"\$__yusu_pipe_path\" 4< \"\$__yusu_pipe_path\""
+        // fd 3 feeds the sourced script while stdin remains attached to the PTY.
+        // Pass the real script path as $0 so dirname "$0", ${0%/*}, readlink, and
+        // self-extracting payload reads resolve the script's own directory just like PTY mode.
+        "sh -c '(. /dev/fd/3)' \"\$__yusu_pipe_path\" 3< \"\$__yusu_pipe_path\""
     }
     // No trailing exec here: execution sessions end with the target so the
     // terminal can show the "press Enter to close" hint (MT Manager behaviour).
     return "stty -echo 2>/dev/null; read -r __yusu_pipe_path; " +
+        "__yusu_pipe_path=\${__yusu_pipe_path%\$(printf '\\r')}; " +
         "cd \"\$(dirname \"\$__yusu_pipe_path\")\"; " +
         "stty echo 2>/dev/null; export PS1='\$PWD $prompt '; " +
         invoke
