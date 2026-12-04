@@ -314,6 +314,15 @@ class SettingsRepositoryImpl : SettingsRepository {
 
     override fun setSelinuxHideEnabled(enabled: Boolean): Int = Natives.setSelinuxHideEnabled(enabled)
 
+    override suspend fun getAvcSpoofStatus(): String = getFeatureStatus("avc_spoof")
+
+    override suspend fun getAvcSpoofPersistValue(): Long? = getFeaturePersistValue("avc_spoof")
+
+    override suspend fun getAvcSpoofValue(): Long? = getFeatureValue("avc_spoof")
+
+    override fun setAvcSpoofEnabled(enabled: Boolean): Boolean =
+        execKsud("feature set avc_spoof ${if (enabled) 1 else 0}", true)
+
     override suspend fun getSulogStatus(): String = getFeatureStatus("sulog")
 
     override suspend fun getSulogPersistValue(): Long? = getFeaturePersistValue("sulog")

@@ -192,6 +192,8 @@
     <string name="settings_selinux_hide_summary">防止 App 偵測 SELinux 修改</string>
     <string name="settings_selinux_hide_reboot_required">重新啟動後生效</string>
     <string name="settings_selinux_hide_failed">錯誤：%d</string>
+    <string name="settings_avc_spoof">AVC 上下文偽裝</string>
+    <string name="settings_avc_spoof_summary">在 AVC 稽核記錄中偽裝 su/ksu 上下文，不依賴 SuSFS</string>
     <string name="settings_sulog">SU Log</string>
     <string name="settings_sulog_summary">將 Root 相關活動記錄至 YuSU sulog 檔案</string>
     <string name="feature_status_unsupported_summary">核心不支援此功能</string>

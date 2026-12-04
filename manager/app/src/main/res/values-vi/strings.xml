@@ -157,6 +157,8 @@
     <string name="settings_selinux_hide_summary">Ngăn chặn các ứng dụng phát hiện các thay đổi của SELinux.</string>
     <string name="settings_selinux_hide_reboot_required">Khởi động lại để có hiệu lực!</string>
     <string name="settings_selinux_hide_failed">Lỗi: %d</string>
+    <string name="settings_avc_spoof">Spoof AVC context</string>
+    <string name="settings_avc_spoof_summary">Replace su/ksu context in AVC audit logs; works without SuSFS</string>
     <string name="processing">Đang xử lý…</string>
     <string name="refresh_pulling">Kéo xuống để làm mới</string>
     <string name="refresh_release">Thả để làm mới</string>

@@ -61,6 +61,11 @@ interface SettingsRepository {
     fun isSelinuxHideEnabled(): Boolean
     fun setSelinuxHideEnabled(enabled: Boolean): Int
 
+    suspend fun getAvcSpoofStatus(): String
+    suspend fun getAvcSpoofPersistValue(): Long?
+    suspend fun getAvcSpoofValue(): Long?
+    fun setAvcSpoofEnabled(enabled: Boolean): Boolean
+
     suspend fun getSulogStatus(): String
     suspend fun getSulogPersistValue(): Long?
     suspend fun getSulogValue(): Long?

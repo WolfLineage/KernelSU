@@ -227,6 +227,8 @@
     <string name="settings_selinux_hide_summary">Impide que las aplicaciones detecten modificaciones de SELinux</string>
     <string name="settings_selinux_hide_reboot_required">Reinicia para aplicar</string>
     <string name="settings_selinux_hide_failed">Error: %d</string>
+    <string name="settings_avc_spoof">Spoof AVC context</string>
+    <string name="settings_avc_spoof_summary">Replace su/ksu context in AVC audit logs; works without SuSFS</string>
     <string name="settings_sulog">Registro de SU</string>
     <string name="settings_sulog_summary">Registra los eventos relacionados con root en los archivos sulog de YuSU</string>
     <string name="feature_status_unsupported_summary">El kernel no admite esta función</string>

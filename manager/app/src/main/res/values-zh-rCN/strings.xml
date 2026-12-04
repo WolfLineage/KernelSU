@@ -320,6 +320,8 @@
     <string name="settings_selinux_hide_summary">阻止应用检测 SELinux 修改</string>
     <string name="settings_selinux_hide_reboot_required">重启生效</string>
     <string name="settings_selinux_hide_failed">错误：%d</string>
+    <string name="settings_avc_spoof">AVC 上下文伪装</string>
+    <string name="settings_avc_spoof_summary">在 AVC 审计日志中伪装 su/ksu 上下文，不依赖 SuSFS</string>
     <string name="menu_sort">排序</string>
     <string name="sort_by_name">应用名</string>
     <string name="sort_by_package_name">包名</string>

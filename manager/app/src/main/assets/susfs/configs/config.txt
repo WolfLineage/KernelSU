@@ -11,9 +11,10 @@
 #
 # enable_avc_log_spoofing: 0 = disable, 1 = spoof the sus 'su' tcontext as
 # 'u:r:priv_app:s0:c512,c768' in avc log, bypassing 'su' domain detection
-# via /proc/ enumeration (default 0 in kernel). Disable this when
-# debugging permission/selinux issues.
+# via /proc/ enumeration (default 0 in kernel). YuSU's built-in AVC spoof in
+# Settings is the primary hiding path; leave this off unless the SuSFS LKM is
+# needed for a specific setup. Enable only when debugging requires it.
 
 HIDE_SUS_MNTS_NON_SU=1
 ENABLE_LOG=0
-ENABLE_AVC_LOG_SPOOFING=1
+ENABLE_AVC_LOG_SPOOFING=0
