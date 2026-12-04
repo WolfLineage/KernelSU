@@ -93,8 +93,8 @@ fun SettingPagerMaterial(
             KsuIsValid {
                 SegmentedColumn(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
-                    content = listOf(
-                        {
+                    content = buildList {
+                        add {
                             SegmentedSwitchItem(
                                 icon = Icons.Filled.SystemUpdate,
                                 title = stringResource(id = R.string.settings_check_update),
@@ -102,8 +102,8 @@ fun SettingPagerMaterial(
                                 checked = uiState.checkUpdate,
                                 onCheckedChange = actions.onSetCheckUpdate
                             )
-                        },
-                        {
+                        }
+                        add {
                             SegmentedSwitchItem(
                                 icon = Icons.Filled.SystemUpdateAlt,
                                 title = stringResource(id = R.string.settings_module_check_update),
@@ -111,20 +111,22 @@ fun SettingPagerMaterial(
                                 checked = uiState.checkModuleUpdate,
                                 onCheckedChange = actions.onSetCheckModuleUpdate
                             )
-                        },
-                        {
-                            val susfs = stringResource(id = R.string.settings_susfs)
-                            SegmentedListItem(
-                                onClick = actions.onOpenSusfs,
-                                headlineContent = { Text(susfs) },
-                                supportingContent = { Text(stringResource(id = R.string.settings_susfs_summary)) },
-                                leadingContent = { Icon(Icons.Filled.Security, susfs) },
-                                trailingContent = {
-                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
-                                }
-                            )
                         }
-                    )
+                        if (uiState.isSusfsIntegrated) {
+                            add {
+                                val susfs = stringResource(id = R.string.settings_susfs)
+                                SegmentedListItem(
+                                    onClick = actions.onOpenSusfs,
+                                    headlineContent = { Text(susfs) },
+                                    supportingContent = { Text(stringResource(id = R.string.settings_susfs_summary)) },
+                                    leadingContent = { Icon(Icons.Filled.Security, susfs) },
+                                    trailingContent = {
+                                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                                    }
+                                )
+                            }
+                        }
+                    }
                 )
             }
 

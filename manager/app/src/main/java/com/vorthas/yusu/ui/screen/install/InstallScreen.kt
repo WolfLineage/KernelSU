@@ -125,6 +125,7 @@ fun InstallScreen() {
 
     val onInstall = {
         installMethod?.let { method ->
+            scope.launch(Dispatchers.IO) { SusfsRepository.setIntegrationEnabled(susfsIntegration) }
             navigator.push(
                 Route.Flash(
                     when (method) {

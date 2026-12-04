@@ -63,6 +63,7 @@ data class SettingsUiState(
 
     val isLkmMode: Boolean = false,
     val isLateLoadMode: Boolean = false,
+    val isSusfsIntegrated: Boolean = false,
 
     // Auto Jailbreak
     val autoJailbreak: Boolean = false,

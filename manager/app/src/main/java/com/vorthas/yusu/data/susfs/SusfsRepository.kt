@@ -136,7 +136,7 @@ object SusfsRepository {
 
     fun isIntegrationEnabled(): Boolean =
         ksuApp.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
-            .getBoolean(KEY_INTEGRATION, true)
+            .getBoolean(KEY_INTEGRATION, false)
 
     private fun removeHookCommand(link: String, hookFileName: String? = null): String {
         val removeCopied = hookFileName?.let { "rm -f '$link/$it'; " }.orEmpty()

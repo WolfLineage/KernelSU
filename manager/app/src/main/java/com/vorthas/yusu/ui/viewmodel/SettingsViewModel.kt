@@ -15,6 +15,7 @@ import com.vorthas.yusu.Natives
 import com.vorthas.yusu.R
 import com.vorthas.yusu.data.repository.SettingsRepository
 import com.vorthas.yusu.data.repository.SettingsRepositoryImpl
+import com.vorthas.yusu.data.susfs.SusfsRepository
 import com.vorthas.yusu.ksuApp
 import com.vorthas.yusu.ui.screen.settings.SettingsUiState
 import com.vorthas.yusu.ui.theme.ColorMode
@@ -96,6 +97,7 @@ class SettingsViewModel(
             val autoJailbreak = repo.autoJailbreak
             val useSoftReboot = repo.useSoftReboot
             val isLateLoadMode = Natives.isLateLoadMode
+            val isSusfsIntegrated = SusfsRepository.isIntegrationEnabled()
 
             _uiState.update {
                 it.copy(
@@ -140,6 +142,7 @@ class SettingsViewModel(
                     autoJailbreak = autoJailbreak,
                     useSoftReboot = useSoftReboot,
                     isLateLoadMode = isLateLoadMode,
+                    isSusfsIntegrated = isSusfsIntegrated,
                 )
             }
         }
@@ -342,8 +345,12 @@ class SettingsViewModel(
     fun setSelinuxHideEnabled(enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             val status = repo.setSelinuxHideEnabled(enabled)
-            repo.execKsudFeatureSave()
-            _uiState.update { it.copy(isSelinuxHideEnabled = enabled) }
+            if (status == 0 || status == -OsConstants.EAGAIN) {
+                repo.execKsudFeatureSave()
+                _uiState.update { it.copy(isSelinuxHideEnabled = enabled) }
+            } else {
+                _uiState.update { it.copy(isSelinuxHideEnabled = repo.isSelinuxHideEnabled()) }
+            }
             when (status) {
                 0 -> {}
                 -OsConstants.EAGAIN -> {
