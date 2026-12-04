@@ -114,6 +114,30 @@ do_orig_facessat:
     return ksu_syscall_table[orig_nr](regs);
 }
 
+long ksu_handle_openat_sucompat(int orig_nr, struct pt_regs *regs)
+{
+    const char __user **filename_user;
+
+    /*
+     * Timing symmetry only: faccessat() is redirected to ksu_hook_faccessat()
+     * while openat() is not, giving userspace a stable >1.2 ratio between the
+     * two syscall paths on non-root apps. Walk the same dispatcher -> hook ->
+     * handler -> allowlist -> pathname-read path as faccessat, but never
+     * rewrite the pathname: openat() must keep its native semantics.
+     */
+    if (!ksu_is_allow_uid_for_current(current_uid().val))
+        goto do_orig_openat;
+
+    filename_user = (const char __user **)&PT_REGS_PARM2(regs);
+
+    char path[sizeof(su_path) + 1];
+    memset(path, 0, sizeof(path));
+    strncpy_from_user_nofault(path, *filename_user, sizeof(path));
+
+do_orig_openat:
+    return ksu_syscall_table[orig_nr](regs);
+}
+
 long ksu_handle_stat_sucompat(int orig_nr, struct pt_regs *regs)
 {
     const char __user **filename_user, *orig_filename;
