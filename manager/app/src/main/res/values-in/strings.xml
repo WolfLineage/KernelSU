@@ -223,7 +223,7 @@
     <string name="settings_selinux_hide_reboot_required">Mulai ulang untuk menerapkan</string>
     <string name="settings_selinux_hide_failed">Kesalahan: %d</string>
     <string name="settings_avc_spoof">Spoof AVC context</string>
-    <string name="settings_avc_spoof_summary">Replace su/ksu context in AVC audit logs; works without SuSFS</string>
+    <string name="settings_avc_spoof_summary">Replace su/ksu context in AVC audit logs</string>
     <string name="settings_sulog">SU log</string>
     <string name="settings_sulog_summary">Rekam peristiwa terkait root ke dalam berkas sulog YuSU</string>
     <string name="feature_status_unsupported_summary">Kernel tidak mendukung fitur ini</string>

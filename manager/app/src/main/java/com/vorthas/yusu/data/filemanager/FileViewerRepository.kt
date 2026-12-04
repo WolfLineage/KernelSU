@@ -5,6 +5,7 @@ import java.io.File
 import java.io.InputStream
 import java.util.Locale
 import java.util.UUID
+import java.util.zip.ZipFile
 
 /**
  * Native, bounded readers for the file viewer. Nothing here holds a whole large file in
@@ -32,8 +33,8 @@ object FileViewerRepository {
 
     private val archiveSuffixes: List<Pair<String, ArchiveKind>> = listOf(
         ".zip" to ArchiveKind.ZIP, ".apk" to ArchiveKind.ZIP, ".apks" to ArchiveKind.ZIP,
-        ".jar" to ArchiveKind.ZIP, ".aar" to ArchiveKind.ZIP, ".war" to ArchiveKind.ZIP,
-        ".xapk" to ArchiveKind.ZIP, ".mtz" to ArchiveKind.ZIP,
+        ".apkm" to ArchiveKind.ZIP, ".jar" to ArchiveKind.ZIP, ".aar" to ArchiveKind.ZIP,
+        ".war" to ArchiveKind.ZIP, ".xapk" to ArchiveKind.ZIP, ".mtz" to ArchiveKind.ZIP,
         ".tar.gz" to ArchiveKind.GZIP, ".tgz" to ArchiveKind.GZIP, ".tar" to ArchiveKind.TAR,
         ".gz" to ArchiveKind.GZIP, ".gzip" to ArchiveKind.GZIP,
         ".tar.bz2" to ArchiveKind.BZIP2, ".tbz2" to ArchiveKind.BZIP2, ".bz2" to ArchiveKind.BZIP2,
@@ -41,9 +42,95 @@ object FileViewerRepository {
         ".7z" to ArchiveKind.SEVENZ, ".rar" to ArchiveKind.RAR,
     )
 
+    private val duplicateZipSuffixRegex =
+        Regex("\\.(apk|apks|apkm|xapk|zip|jar|aar|mtz)(\\.\\d+|\\.bak|\\.orig|\\.tmp)+$")
+
+    /** Suffixes directly recognized by the native Rust archive engine (`format.rs`). */
+    private fun hasNativeArchiveSuffix(path: String): Boolean {
+        val name = path.substringAfterLast('/').substringAfterLast('\\').lowercase()
+        return archiveSuffixes.any { (suffix, _) -> suffix != ".apkm" && name.endsWith(suffix) }
+    }
+
     fun archiveKind(path: String): ArchiveKind? {
         val name = path.substringAfterLast('/').substringAfterLast('\\').lowercase()
-        return archiveSuffixes.firstOrNull { name.endsWith(it.first) }?.second
+        archiveSuffixes.firstOrNull { name.endsWith(it.first) }?.second?.let { return it }
+        if (duplicateZipSuffixRegex.containsMatchIn(name)) return ArchiveKind.ZIP
+        return null
+    }
+
+    private fun sniffMagicBytes(head: ByteArray): ArchiveKind? {
+        fun prefix(vararg values: Int): Boolean =
+            head.size >= values.size && values.indices.all { (head[it].toInt() and 0xFF) == values[it] }
+        return when {
+            prefix(0x50, 0x4B, 0x03, 0x04) || prefix(0x50, 0x4B, 0x05, 0x06) ||
+                prefix(0x50, 0x4B, 0x07, 0x08) -> ArchiveKind.ZIP
+            prefix(0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C) -> ArchiveKind.SEVENZ
+            prefix(0x1F, 0x8B) -> ArchiveKind.GZIP
+            prefix(0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00) -> ArchiveKind.XZ
+            prefix(0x42, 0x5A, 0x68) -> ArchiveKind.BZIP2
+            prefix(0x52, 0x61, 0x72, 0x21) -> ArchiveKind.RAR
+            head.size >= 262 && String(head, 257, 5, Charsets.US_ASCII) == "ustar" -> ArchiveKind.TAR
+            else -> null
+        }
+    }
+
+    /** Sniff archive kind from a local file's magic header bytes. */
+    fun sniffArchiveKind(file: File): ArchiveKind? = runCatching {
+        if (!file.isFile || !file.canRead()) return@runCatching null
+        val buf = ByteArray(264)
+        val n = file.inputStream().use { it.read(buf) }
+        if (n <= 0) null else sniffMagicBytes(buf.copyOf(n))
+    }.getOrNull()
+
+    /** Sniff archive kind from any path (including root-only paths). */
+    fun sniffArchiveKind(path: String): ArchiveKind? = runCatching {
+        val direct = File(path)
+        if (direct.isFile && direct.canRead()) return@runCatching sniffArchiveKind(direct)
+        val head = FileManagerRepository.readHeader(path, 264)
+        if (head.isEmpty()) null else sniffMagicBytes(head)
+    }.getOrNull()
+
+    private fun canonicalHintFor(kind: ArchiveKind): String = when (kind) {
+        ArchiveKind.ZIP -> "archive.zip"
+        ArchiveKind.TAR -> "archive.tar"
+        ArchiveKind.GZIP -> "archive.gz"
+        ArchiveKind.BZIP2 -> "archive.bz2"
+        ArchiveKind.XZ -> "archive.xz"
+        ArchiveKind.SEVENZ -> "archive.7z"
+        ArchiveKind.RAR -> "archive.rar"
+    }
+
+    private fun resolveNativeHint(local: File, pathHint: String): Pair<ArchiveKind?, String> {
+        val kind = archiveKind(pathHint) ?: sniffArchiveKind(local)
+        val effectiveHint = when {
+            hasNativeArchiveSuffix(pathHint) -> pathHint
+            kind != null -> canonicalHintFor(kind)
+            else -> pathHint
+        }
+        return kind to effectiveHint
+    }
+
+    private fun listZipJvm(local: File, limit: Int): List<ArchiveItem> {
+        ZipFile(local).use { zip ->
+            val out = ArrayList<ArchiveItem>()
+            val entries = zip.entries()
+            while (entries.hasMoreElements() && out.size < limit) {
+                val e = entries.nextElement()
+                out += ArchiveItem(e.name, e.size, e.isDirectory)
+            }
+            return out
+        }
+    }
+
+    private fun extractZipEntryJvm(local: File, entryName: String, target: File, maxBytes: Int) {
+        ZipFile(local).use { zip ->
+            val entry = zip.getEntry(entryName)
+                ?: error("归档中找不到条目：$entryName")
+            if (entry.isDirectory) error("条目是目录：$entryName")
+            zip.getInputStream(entry).use { input ->
+                target.outputStream().use { output -> copyBounded(input, output, maxBytes) }
+            }
+        }
     }
 
     internal fun isTarVariant(path: String): Boolean {
@@ -84,15 +171,30 @@ object FileViewerRepository {
         }
     }
 
-    internal fun listArchiveLocal(local: File, pathHint: String, limit: Int = 2000): List<ArchiveItem> =
-        NativeArchive.nativeListLocal(local.absolutePath, pathHint, limit)
-            .map { ArchiveItem(it.name, it.size, it.isDirectory) }
+    internal fun listArchiveLocal(local: File, pathHint: String, limit: Int = 2000): List<ArchiveItem> {
+        val (kind, effectiveHint) = resolveNativeHint(local, pathHint)
+        if (kind == ArchiveKind.RAR) error("当前构建不支持 RAR 格式")
+        return runCatching {
+            NativeArchive.nativeListLocal(local.absolutePath, effectiveHint, limit)
+                .map { ArchiveItem(it.name, it.size, it.isDirectory) }
+        }.recoverCatching { nativeErr ->
+            if (kind == ArchiveKind.ZIP) listZipJvm(local, limit) else throw nativeErr
+        }.getOrThrow()
+    }
 
-    private fun safeFileName(name: String): String = name.replace('\\', '/')
-        .substringAfterLast('/')
-        .filter { it.isLetterOrDigit() || it in ".-_" }
-        .take(80)
-        .ifBlank { "entry.bin" }
+    private fun safeFileName(name: String): String {
+        val base = name.replace('\\', '/')
+            .substringAfterLast('/')
+            .filter { it.isLetterOrDigit() || it in ".-_" }
+        if (base.isBlank()) return "entry.bin"
+        if (base.length <= 80) return base
+        val dot = base.lastIndexOf('.')
+        if (dot > 0 && base.length - dot <= 16) {
+            val ext = base.substring(dot)
+            return base.take(80 - ext.length) + ext
+        }
+        return base.take(80)
+    }
 
     /**
      * Extract one entry into the app cache, bounded to 32 MB. The returned file can be fed
@@ -121,13 +223,20 @@ object FileViewerRepository {
         target: File,
         maxBytes: Int = 32 * 1024 * 1024,
     ): File {
-        NativeArchive.nativeExtractEntryLocal(
-            local.absolutePath,
-            pathHint,
-            entryName,
-            target.absolutePath,
-            maxBytes.toLong(),
-        )
+        val (kind, effectiveHint) = resolveNativeHint(local, pathHint)
+        if (kind == ArchiveKind.RAR) error("当前构建不支持 RAR 格式")
+        runCatching {
+            NativeArchive.nativeExtractEntryLocal(
+                local.absolutePath,
+                effectiveHint,
+                entryName,
+                target.absolutePath,
+                maxBytes.toLong(),
+            )
+        }.recoverCatching { nativeErr ->
+            if (kind == ArchiveKind.ZIP) extractZipEntryJvm(local, entryName, target, maxBytes)
+            else throw nativeErr
+        }.getOrThrow()
         return target
     }
 

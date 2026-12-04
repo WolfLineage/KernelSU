@@ -95,6 +95,11 @@ internal fun FileManagerScreenMiuix(
                         }
                     },
                     actions = {
+                        FileManagerSortAction(
+                            state = state,
+                            actions = actions,
+                            tint = MiuixTheme.colorScheme.onBackground,
+                        )
                         IconButton(onClick = actions.onShowBookmarks) {
                             Icon(Icons.Filled.Bookmark, contentDescription = "书签", tint = MiuixTheme.colorScheme.onBackground)
                         }

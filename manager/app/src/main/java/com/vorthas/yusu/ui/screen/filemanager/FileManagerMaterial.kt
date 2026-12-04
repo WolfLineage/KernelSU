@@ -61,6 +61,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Bookmark
@@ -101,6 +102,8 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -134,6 +137,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -216,13 +220,8 @@ private fun isScriptEntry(entry: FileEntry): Boolean {
         )
 }
 
-private fun isApkEntry(entry: FileEntry): Boolean {
-    if (entry.isDirectory) return false
-    val name = entry.name
-    if (name.endsWith(".apk", true) || name.endsWith(".apks", true)) return true
-    // IM/ downloader apps append a numeric suffix to duplicates: foo.apk.1, foo.apk.2 …
-    return name.contains(Regex("\\.apk\\.\\d+$", RegexOption.IGNORE_CASE))
-}
+private fun isApkEntry(entry: FileEntry): Boolean =
+    !entry.isDirectory && FileManagerRepository.isApkPath(entry.name)
 
 /**
  * Build shareable content Uris. Files the app process can read are exposed directly;
@@ -940,6 +939,67 @@ private fun toolMutedColor(): Color = when (LocalUiMode.current) {
     UiMode.Material -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
+@Composable
+internal fun FileManagerSortAction(
+    state: FileManagerUiState,
+    actions: FileManagerActions,
+    tint: Color = Color.Unspecified,
+) {
+    var sortMenuOpen by remember { mutableStateOf(false) }
+    val activePaneState = state.panes.getOrNull(state.activePane)
+    val currentSort = activePaneState?.sort ?: FileSortMode.NAME
+    val ascending = activePaneState?.sortAscending ?: true
+    Box {
+        IconButton(onClick = { sortMenuOpen = true }) {
+            if (tint == Color.Unspecified) {
+                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "排序")
+            } else {
+                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "排序", tint = tint)
+            }
+        }
+        DropdownMenu(
+            expanded = sortMenuOpen,
+            onDismissRequest = { sortMenuOpen = false },
+            containerColor = dialogSurface(),
+        ) {
+            FileSortMode.entries.forEach { mode ->
+                val selected = currentSort == mode
+                val labelRes = when (mode) {
+                    FileSortMode.NAME -> R.string.fm_sort_name
+                    FileSortMode.SIZE -> R.string.fm_sort_size
+                    FileSortMode.DATE -> R.string.fm_sort_date
+                    FileSortMode.TYPE -> R.string.fm_sort_type
+                }
+                DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(labelRes),
+                                color = if (selected) toolPrimaryColor() else dialogText(),
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (selected) {
+                                Spacer(Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = if (ascending) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward,
+                                    contentDescription = null,
+                                    tint = toolPrimaryColor(),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    },
+                    onClick = {
+                        actions.onSetSort(mode)
+                        sortMenuOpen = false
+                    },
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FileManagerScreenMaterial(
@@ -972,6 +1032,7 @@ internal fun FileManagerScreenMaterial(
                     // only keeps bookmarks and search. Removing the redundant back arrow also
                     // avoids a dead-looking icon on the pager page.
                     actions = {
+                        FileManagerSortAction(state = state, actions = actions)
                         IconButton(onClick = actions.onShowBookmarks) {
                             Icon(Icons.Filled.Bookmark, contentDescription = "书签")
                         }
@@ -1173,12 +1234,37 @@ internal fun PaneMaterial(
     val searchScope = rememberCoroutineScope()
     val shareScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val currentPane by rememberUpdatedState(pane)
+    val lastRestoredTick = remember(index) { mutableIntStateOf(0) }
+    // Restore the saved scroll position whenever this pane finishes loading a new directory
+    // (or swaps panes). Keeping lastRestoredTick gated prevents transient positions from the
+    // previous directory from being recorded under the newly loaded directory.
+    LaunchedEffect(pane.scrollRestoreTick) {
+        if (pane.scrollRestoreTick > 0) {
+            listState.scrollToItem(pane.scrollIndex, pane.scrollOffset)
+            lastRestoredTick.intValue = pane.scrollRestoreTick
+        }
+    }
+    LaunchedEffect(index, listState) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (firstIdx, firstOff) ->
+                val p = currentPane
+                if (
+                    !p.loading &&
+                    p.loadedPath.isNotEmpty() &&
+                    p.loadedPath == p.path &&
+                    p.scrollRestoreTick == lastRestoredTick.intValue
+                ) {
+                    actions.onSaveScroll(index, p.loadedPath, firstIdx, firstOff)
+                }
+            }
+    }
     // Scroll to a file revealed from an external "Open with" intent. The first
     // row is the __parent__ item, so file rows are offset by one.
     LaunchedEffect(pane.focusTick, pane.focusPath) {
         val target = pane.focusPath ?: return@LaunchedEffect
         val row = pane.entries.indexOfFirst { it.path == target }
-        if (row >= 0) listState.animateScrollToItem(row + 1)
+        if (row >= 0) listState.animateScrollToItem(if (pane.path != "/") row + 1 else row)
     }
     val refreshHolder = remember { object { var lastRefreshAt = 0L } }
     // Pull-to-refresh motion. The gesture only moves the list and fires
@@ -1287,7 +1373,12 @@ internal fun PaneMaterial(
                 append(stringResource(R.string.fm_pane, index + 1))
                 append(" · ")
                 append(if (pane.loading) stringResource(R.string.fm_loading) else stringResource(R.string.fm_items, pane.entries.size))
-                append(" · ${stringResource(when (pane.sort) { FileSortMode.NAME -> R.string.fm_sort_name; FileSortMode.SIZE -> R.string.fm_sort_size; FileSortMode.DATE -> R.string.fm_sort_date })}")
+                append(" · ${stringResource(when (pane.sort) {
+                    FileSortMode.NAME -> R.string.fm_sort_name
+                    FileSortMode.SIZE -> R.string.fm_sort_size
+                    FileSortMode.DATE -> R.string.fm_sort_date
+                    FileSortMode.TYPE -> R.string.fm_sort_type
+                })}${if (pane.sortAscending) "↑" else "↓"}")
             }
         }
         val statusColor = if (state.activePane == index) toolPrimaryColor() else toolMutedColor()

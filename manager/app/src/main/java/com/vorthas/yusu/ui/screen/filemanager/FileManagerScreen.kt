@@ -220,15 +220,19 @@ fun FileManagerScreen(
             // MT2 style: browse the archive in THIS pane; the other pane is untouched.
             viewModel.navigate(pane, FileViewerRepository.archiveVirtualPath(target, ""))
         } else {
-            val openAsChoice = when (FileManagerRepository.sniff(target)) {
-                FileKind.IMAGE -> "image"
-                FileKind.VIDEO -> "video"
-                FileKind.SQLITE -> "sqlite"
-                FileKind.PDF -> "pdf"
-                FileKind.ARCHIVE -> "archive"
-                else -> "text"
+            val sniffed = FileManagerRepository.sniff(target)
+            if (sniffed == FileKind.ARCHIVE) {
+                viewModel.navigate(pane, FileViewerRepository.archiveVirtualPath(target, ""))
+            } else {
+                val openAsChoice = when (sniffed) {
+                    FileKind.IMAGE -> "image"
+                    FileKind.VIDEO -> "video"
+                    FileKind.SQLITE -> "sqlite"
+                    FileKind.PDF -> "pdf"
+                    else -> "text"
+                }
+                navigator.push(Route.TextEditor(target, openAsChoice))
             }
-            navigator.push(Route.TextEditor(target, openAsChoice))
         }
     }
 
@@ -253,6 +257,8 @@ fun FileManagerScreen(
         onSelectAll = viewModel::selectAll,
         onInvertSelection = viewModel::invertSelection,
         onCycleSort = viewModel::cycleSort,
+        onSetSort = viewModel::setSort,
+        onSaveScroll = viewModel::saveScrollPosition,
         onDelete = viewModel::delete,
         onExtract = viewModel::extract,
         onExtractHere = viewModel::extractHere,

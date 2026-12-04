@@ -505,7 +505,7 @@ private fun InstalledAppsBody(
         }
 
         Text(
-            text = "提取目标目录：$exportDir  ·  排序：${state.sortMode.label}${if (state.ascending) " ↑" else " ↓"}",
+            text = "排序：${state.sortMode.label}${if (state.ascending) " ↑" else " ↓"}",
             color = mutedColor,
             fontSize = 11.sp,
             maxLines = 1,

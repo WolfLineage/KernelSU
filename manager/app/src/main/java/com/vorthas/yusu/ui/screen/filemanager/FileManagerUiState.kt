@@ -5,7 +5,7 @@ import com.vorthas.yusu.data.filemanager.CompressFormat
 import com.vorthas.yusu.data.filemanager.FileEntry
 import com.vorthas.yusu.data.filemanager.FileManagerRepository
 
-enum class FileSortMode { NAME, SIZE, DATE }
+enum class FileSortMode { NAME, SIZE, DATE, TYPE }
 
 data class FileClipboard(
     val paths: List<String>,
@@ -32,6 +32,12 @@ data class PaneUiState(
     val selected: Set<String> = emptySet(),
     val loading: Boolean = true,
     val sort: FileSortMode = FileSortMode.NAME,
+    val sortAscending: Boolean = true,
+    /** Path whose entries are currently populated in [entries]. */
+    val loadedPath: String = "",
+    val scrollIndex: Int = 0,
+    val scrollOffset: Int = 0,
+    val scrollRestoreTick: Int = 0,
     val refreshTick: Int = 0,
     /** Incremented only by pull-to-refresh; tells the UI to reveal while rebounding. */
     val reboundToken: Int = 0,
@@ -81,6 +87,8 @@ data class FileManagerActions(
     val onSelectAll: () -> Unit,
     val onInvertSelection: () -> Unit,
     val onCycleSort: () -> Unit,
+    val onSetSort: (FileSortMode) -> Unit = {},
+    val onSaveScroll: (Int, String, Int, Int) -> Unit = { _, _, _, _ -> },
     val onDelete: () -> Unit,
     val onExtract: () -> Unit,
     val onExtractHere: () -> Unit = {},

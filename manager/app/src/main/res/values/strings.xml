@@ -239,7 +239,7 @@
     <string name="settings_selinux_hide_reboot_required">Reboot to take effect</string>
     <string name="settings_selinux_hide_failed">Error: %d</string>
     <string name="settings_avc_spoof">Spoof AVC context</string>
-    <string name="settings_avc_spoof_summary">Replace su/ksu context in AVC audit logs; works without SuSFS</string>
+    <string name="settings_avc_spoof_summary">Replace su/ksu context in AVC audit logs</string>
     <string name="settings_sulog">SU Log</string>
     <string name="settings_sulog_summary">Record Root-related events into YuSU sulog files</string>
     <string name="feature_status_unsupported_summary">Kernel does not support this feature</string>
@@ -446,6 +446,7 @@
     <string name="fm_sort_name">Name</string>
     <string name="fm_sort_size">Size</string>
     <string name="fm_sort_date">Date</string>
+    <string name="fm_sort_type">Type</string>
     <string name="fm_clipboard_copy">Clipboard: copy %1$d</string>
     <string name="fm_clipboard_move">Clipboard: move %1$d</string>
     <string name="fm_selected">%1$d selected</string>

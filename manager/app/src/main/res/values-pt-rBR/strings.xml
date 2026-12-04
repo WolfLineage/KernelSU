@@ -231,7 +231,7 @@
     <string name="settings_selinux_hide_reboot_required">Reinicie para entrar em vigor</string>
     <string name="settings_selinux_hide_failed">Erro: %d</string>
     <string name="settings_avc_spoof">Spoof AVC context</string>
-    <string name="settings_avc_spoof_summary">Replace su/ksu context in AVC audit logs; works without SuSFS</string>
+    <string name="settings_avc_spoof_summary">Replace su/ksu context in AVC audit logs</string>
     <string name="settings_sulog">Registro de SU</string>
     <string name="settings_sulog_summary">Registra eventos relacionados ao Root nos arquivos sulog do YuSU</string>
     <string name="feature_status_unsupported_summary">O kernel não suporta este recurso</string>

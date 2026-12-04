@@ -31,9 +31,12 @@ object ArchiveOperations {
 
     private const val COPY_BUFFER_SIZE = 64 * 1024
 
-    /** True when the archive format supports safe in-place rewrite (ZIP family). */
-    fun isWritableArchive(archivePath: String): Boolean =
-        FileViewerRepository.archiveKind(archivePath) == FileViewerRepository.ArchiveKind.ZIP
+    /** True when the archive format supports safe in-place rewrite (ZIP family, including APKs). */
+    fun isWritableArchive(archivePath: String): Boolean {
+        val byName = FileViewerRepository.archiveKind(archivePath)
+        if (byName != null) return byName == FileViewerRepository.ArchiveKind.ZIP
+        return FileViewerRepository.sniffArchiveKind(archivePath) == FileViewerRepository.ArchiveKind.ZIP
+    }
 
     /**
      * Format a pane path for UI display: replaces the internal NUL archive separator with `!/`.

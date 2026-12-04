@@ -623,12 +623,12 @@ sealed class InstallResult {
      * routed to a hex/chunk viewer instead of the whole-file text editor.
      */
     /** APK detection shared by the file manager and external "Open with" handling.
-     *  IM apps and downloaders append numeric suffixes to duplicates (foo.apk.1). */
+     *  IM apps and downloaders append numeric or backup suffixes to duplicates (foo.apk.1). */
     fun isApkPath(path: String): Boolean {
         val name = path.substringAfterLast('/')
         val lower = name.lowercase()
-        if (lower.endsWith(".apk") || lower.endsWith(".apks")) return true
-        return Regex("\\.apk\\.\\d+$").containsMatchIn(lower)
+        if (lower.endsWith(".apk") || lower.endsWith(".apks") || lower.endsWith(".apkm") || lower.endsWith(".xapk")) return true
+        return Regex("\\.(apk|apks|apkm|xapk)(\\.\\d+|\\.bak|\\.orig|\\.tmp)+$").containsMatchIn(lower)
     }
 
     fun sniff(path: String): FileKind {

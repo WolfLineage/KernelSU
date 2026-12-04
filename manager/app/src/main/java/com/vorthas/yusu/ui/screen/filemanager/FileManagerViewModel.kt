@@ -31,6 +31,14 @@ class FileManagerViewModel : ViewModel() {
 
     private val backStacks = listOf(ArrayDeque<String>(), ArrayDeque<String>())
     private val forwardStacks = listOf(ArrayDeque<String>(), ArrayDeque<String>())
+    private val scrollPositions = listOf(
+        object : LinkedHashMap<String, Pair<Int, Int>>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Int, Int>>?): Boolean = size > 200
+        },
+        object : LinkedHashMap<String, Pair<Int, Int>>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Int, Int>>?): Boolean = size > 200
+        },
+    )
     // File to select once a pane's refresh finishes (navigate() clears selection).
     private val pendingFocus = arrayOfNulls<String>(2)
     private val bookmarks = BookmarkRepository(ksuApp)
@@ -108,26 +116,71 @@ class FileManagerViewModel : ViewModel() {
         }
             .onFailure { FileManagerRepository.logFailure("list $path", it) }
             .getOrDefault(emptyList())
-        val sort = _state.value.panes.getOrNull(pane)?.sort ?: FileSortMode.NAME
-        val sorted = when (sort) {
-            FileSortMode.NAME -> entries.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
-            FileSortMode.SIZE -> entries.sortedWith(compareBy({ !it.isDirectory }, { -it.size }))
-            FileSortMode.DATE -> entries.sortedWith(compareBy({ !it.isDirectory }, { -it.lastModified }))
-        }
+        val paneSnapshot = _state.value.panes.getOrNull(pane)
+        val sort = paneSnapshot?.sort ?: FileSortMode.NAME
+        val ascending = paneSnapshot?.sortAscending ?: true
+        val sorted = sortEntries(entries, sort, ascending)
         // No artificial hold: the UI owns the short reveal animation keyed by refreshTick.
         _state.update { state -> state.withPane(pane) { paneState ->
+            if (paneState.path != path) return@withPane paneState
+            val pathChanged = paneState.loadedPath != path
             val pending = synchronized(pendingFocus) { pendingFocus[pane] }
             if (pending != null && sorted.any { it.path == pending }) {
                 synchronized(pendingFocus) { pendingFocus[pane] = null }
+                val row = sorted.indexOfFirst { it.path == pending }
+                val targetIndex = (if (path != "/") row + 1 else row).coerceAtLeast(0)
                 paneState.copy(
-                    entries = sorted, loading = false,
+                    entries = sorted, loading = false, loadedPath = path,
                     selected = setOf(pending), focusPath = pending,
                     focusTick = paneState.focusTick + 1,
+                    scrollIndex = targetIndex,
+                    scrollOffset = 0,
+                    scrollRestoreTick = paneState.scrollRestoreTick + 1,
+                )
+            } else if (pathChanged) {
+                val saved = synchronized(scrollPositions) { scrollPositions[pane][path] } ?: (0 to 0)
+                val totalItems = sorted.size + if (path != "/") 1 else 0
+                val maxItemIndex = (totalItems - 1).coerceAtLeast(0)
+                val clampedIdx = saved.first.coerceIn(0, maxItemIndex)
+                val clampedOff = if (clampedIdx == saved.first) saved.second.coerceAtLeast(0) else 0
+                paneState.copy(
+                    entries = sorted,
+                    loading = false,
+                    loadedPath = path,
+                    scrollIndex = clampedIdx,
+                    scrollOffset = clampedOff,
+                    scrollRestoreTick = paneState.scrollRestoreTick + 1,
                 )
             } else {
-                paneState.copy(entries = sorted, loading = false)
+                paneState.copy(entries = sorted, loading = false, loadedPath = path)
             }
         } }
+    }
+
+    private fun sortEntries(
+        entries: List<FileEntry>,
+        mode: FileSortMode,
+        ascending: Boolean,
+    ): List<FileEntry> {
+        val dirComparator = compareBy<FileEntry> { !it.isDirectory }
+        val primary: Comparator<FileEntry> = when (mode) {
+            FileSortMode.NAME -> compareBy { it.name.lowercase() }
+            FileSortMode.SIZE -> compareBy<FileEntry> { it.size }.thenBy { it.name.lowercase() }
+            FileSortMode.DATE -> compareBy<FileEntry> { it.lastModified }.thenBy { it.name.lowercase() }
+            FileSortMode.TYPE -> compareBy<FileEntry> {
+                val dot = it.name.lastIndexOf('.')
+                if (dot > 0 && dot < it.name.lastIndex) it.name.substring(dot + 1).lowercase() else ""
+            }.thenBy { it.name.lowercase() }
+        }
+        val ordered = if (ascending) primary else primary.reversed()
+        return entries.sortedWith(dirComparator.then(ordered))
+    }
+
+    fun saveScrollPosition(pane: Int, path: String, index: Int, offset: Int) {
+        if (pane !in 0..1 || path.isBlank()) return
+        synchronized(scrollPositions) {
+            scrollPositions[pane][path] = index.coerceAtLeast(0) to offset.coerceAtLeast(0)
+        }
     }
 
     /** Pull-to-refresh: same listing work, but flags the pane for rebound + reveal. */
@@ -150,7 +203,7 @@ class FileManagerViewModel : ViewModel() {
      */
     private fun listArchivePane(archive: String, dir: String): List<FileEntry> {
         val all = archiveListingCache[archive] ?: runCatching {
-            FileViewerRepository.listArchive(archive, ksuApp.cacheDir).also { archiveListingCache[archive] = it }
+            FileViewerRepository.listArchive(archive, ksuApp.cacheDir, limit = 100_000).also { archiveListingCache[archive] = it }
         }.onFailure { err ->
             FileManagerRepository.logFailure("listArchive $archive", err)
             message(err.message ?: "无法读取归档")
@@ -240,8 +293,27 @@ class FileManagerViewModel : ViewModel() {
         val f1 = forwardStacks[1].toList()
         forwardStacks[0].clear(); forwardStacks[0].addAll(f1)
         forwardStacks[1].clear(); forwardStacks[1].addAll(f0)
+        val (s0, s1) = synchronized(scrollPositions) {
+            val copy0 = LinkedHashMap(scrollPositions[0])
+            val copy1 = LinkedHashMap(scrollPositions[1])
+            scrollPositions[0].clear(); scrollPositions[0].putAll(copy1)
+            scrollPositions[1].clear(); scrollPositions[1].putAll(copy0)
+            (scrollPositions[0][state.panes[1].path] ?: (0 to 0)) to
+                (scrollPositions[1][state.panes[0].path] ?: (0 to 0))
+        }
         state.copy(
-            panes = listOf(state.panes[1], state.panes[0]),
+            panes = listOf(
+                state.panes[1].copy(
+                    scrollIndex = s0.first,
+                    scrollOffset = s0.second,
+                    scrollRestoreTick = state.panes[1].scrollRestoreTick + 1,
+                ),
+                state.panes[0].copy(
+                    scrollIndex = s1.first,
+                    scrollOffset = s1.second,
+                    scrollRestoreTick = state.panes[0].scrollRestoreTick + 1,
+                ),
+            ),
             activePane = 1 - state.activePane,
             canBack = listOf(state.canBack[1], state.canBack[0]),
             canForward = listOf(state.canForward[1], state.canForward[0]),
@@ -302,19 +374,34 @@ class FileManagerViewModel : ViewModel() {
         }
     }
 
-    fun cycleSort() {
+    fun setSort(mode: FileSortMode) {
         val pane = _state.value.activePane
         _state.update { state ->
             state.withPane(pane) { current ->
-                val next = when (current.sort) {
-                    FileSortMode.NAME -> FileSortMode.SIZE
-                    FileSortMode.SIZE -> FileSortMode.DATE
-                    FileSortMode.DATE -> FileSortMode.NAME
+                val ascending = if (current.sort == mode) {
+                    !current.sortAscending
+                } else {
+                    mode == FileSortMode.NAME || mode == FileSortMode.TYPE
                 }
-                current.copy(sort = next)
+                current.copy(
+                    sort = mode,
+                    sortAscending = ascending,
+                    entries = sortEntries(current.entries, mode, ascending),
+                )
             }
         }
-        refresh(pane)
+    }
+
+    fun cycleSort() {
+        val pane = _state.value.activePane
+        val current = _state.value.panes.getOrNull(pane)?.sort ?: FileSortMode.NAME
+        val next = when (current) {
+            FileSortMode.NAME -> FileSortMode.SIZE
+            FileSortMode.SIZE -> FileSortMode.DATE
+            FileSortMode.DATE -> FileSortMode.TYPE
+            FileSortMode.TYPE -> FileSortMode.NAME
+        }
+        setSort(next)
     }
 
     fun copy() = stageClipboard(move = false)
