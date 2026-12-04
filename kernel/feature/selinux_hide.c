@@ -387,7 +387,7 @@ typedef int (*sel_open_handle_status_fn)(struct inode *inode, struct file *filp)
 static sel_open_handle_status_fn orig_sel_open_handle_status, *sel_open_handle_status_slot;
 static int my_sel_open_handle_status(struct inode *inode, struct file *filp)
 {
-    if (ksu_selinux_hide_applies() && READ_ONCE(ksu_selinux_hide_enabled)) {
+    if (ksu_selinux_hide_applies() && READ_ONCE(ksu_selinux_hide_enabled) && READ_ONCE(ksu_selinux_hide_running)) {
         void *data = fake_status;
         if (data) {
             filp->private_data = data;
@@ -541,7 +541,7 @@ static int selinux_hide_feature_set(u64 value)
             ret = ksu_selinux_hide_enable();
             if (!ret) {
                 WRITE_ONCE(ksu_selinux_hide_running, true);
-            } else {
+            } else if (ret != -EAGAIN) {
                 WRITE_ONCE(ksu_selinux_hide_enabled, false);
             }
         }
