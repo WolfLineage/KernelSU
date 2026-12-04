@@ -64,6 +64,18 @@ long __nocfi ksu_hook_faccessat(int orig_nr, const struct pt_regs *regs)
     return ksu_handle_faccessat_sucompat(orig_nr, (struct pt_regs *)regs);
 }
 
+// openat() shares the (dirfd, pathname, ...) prefix with faccessat(). Keep it
+// on the same hook path so timing comparisons between faccessat and openat
+// cannot reveal the sucompat interception. The handler never rewrites the
+// pathname, so openat() keeps its native behaviour.
+long __nocfi ksu_hook_openat(int orig_nr, const struct pt_regs *regs)
+{
+    if (!ksu_su_compat_enabled)
+        return ksu_syscall_table[orig_nr](regs);
+
+    return ksu_handle_openat_sucompat(orig_nr, (struct pt_regs *)regs);
+}
+
 // statx() has the same (dirfd, pathname, ...) argument layout as newfstatat():
 // the pathname is PARM2, so it can share the exact same sucompat handler.
 //
